@@ -1,0 +1,102 @@
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -237,6 +237,12 @@
+ 
+     /// Gesture state for text selection.
+     selection_gesture: terminal.SelectionGesture = .init,
++
++    /// A local Cmd-click on a link while mouse reporting is active.
++    reported_link_click: ?struct {
++        point: terminal.point.Coordinate,
++        dragged: bool = false,
++    } = null,
+ 
+     /// The last x/y sent for mouse reports.
+     event_point: ?terminal.point.Coordinate = null,
+@@ -3906,14 +3912,20 @@
+         defer self.queueRender() catch {};
+     }
+ 
++    // Always show the mouse again if it is hidden
++    if (self.mouse.hidden) self.showMouse();
++
++    // Update our modifiers if they changed
++    self.modsChanged(mods);
++
++    // Reserve both halves of a Cmd-click on a link, so the application
++    // never sees a mouse press without its matching release.
++    if (comptime builtin.os.tag == .macos) {
++        if (button == .left and try self.mouseReportedLinkClick(action, mods)) return true;
++    }
++
+     // Always record our latest mouse state
+     self.mouse.click_state[@intCast(@intFromEnum(button))] = action;
+-
+-    // Always show the mouse again if it is hidden
+-    if (self.mouse.hidden) self.showMouse();
+-
+-    // Update our modifiers if they changed
+-    self.modsChanged(mods);
+ 
+     // This is set to true if the terminal is allowed to capture the shift
+     // modifier. Note we can do this more efficiently probably with less
+@@ -4409,6 +4421,47 @@
+     action: input.Link.Action,
+     selection: terminal.Selection,
+ };
++
++/// Handles a local link gesture while the terminal application owns the mouse.
++fn mouseReportedLinkClick(
++    self: *Surface,
++    action: input.MouseButtonState,
++    mods: input.Mods,
++) !bool {
++    const command_only = mods.equal(input.ctrlOrSuper(.{}));
++    switch (action) {
++        .press => {
++            self.mouse.reported_link_click = null;
++            if (!command_only) return false;
++        },
++        .release => if (self.mouse.reported_link_click == null) return false,
++    }
++
++    self.renderer_state.mutex.lockUncancelable(global.io());
++    defer self.renderer_state.mutex.unlock(global.io());
++
++    switch (action) {
++        .press => {
++            if (!self.isMouseReporting()) return false;
++            const pos = try self.rt_surface.getCursorPos();
++            if (pos.x < 0 or pos.y < 0 or try self.linkAtPos(pos) == null) return false;
++            self.mouse.reported_link_click = .{
++                .point = self.posToViewport(pos.x, pos.y),
++            };
++        },
++        .release => {
++            const click = self.mouse.reported_link_click orelse return false;
++            self.mouse.reported_link_click = null;
++            if (command_only and !click.dragged) {
++                const pos = try self.rt_surface.getCursorPos();
++                if (pos.x >= 0 and pos.y >= 0 and click.point.eql(self.posToViewport(pos.x, pos.y))) {
++                    _ = try self.processLinks(pos);
++                }
++            }
++        },
++    }
++    return true;
++}
+ 
+ /// Returns the link at the given cursor position, if any.
+ ///
+@@ -4695,6 +4748,11 @@
+ 
+     // The mouse position in the viewport
+     const pos_vp = self.posToViewport(pos.x, pos.y);
++
++    if (self.mouse.reported_link_click) |*click| {
++        if (pos.x < 0 or pos.y < 0 or !click.point.eql(pos_vp)) click.dragged = true;
++        return;
++    }
+ 
+     // We always reset the over link status because it will be reprocessed
+     // below. But we need the old value to know if we need to undo mouse

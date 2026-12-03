@@ -106,6 +106,63 @@ final class TerminalSurfaceTests: XCTestCase {
         withExtendedLifetime(app) {}
     }
 
+    func testCommandClickOpensLinksWhileMouseReportingIsEnabled() throws {
+        let app = try TerminalApp()
+        try autoreleasepool {
+            var opened: [String] = []
+            var input = Data()
+            let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+            let surface = try TerminalSurface(app: app, frame: frame, clipboard: .general) {
+                opened.append($0.absoluteString)
+            }
+            surface.onInput = { input.append($0) }
+            let host = TerminalHostView(surface: surface)
+            host.frame = frame
+            surface.setSize(width: 800, height: 600)
+            // The outer terminal receives these modes from tmux with mouse enabled.
+            surface.feed(Data(("\u{1b}[?1002h\u{1b}[?1006hhttps://example.com/plain  " +
+                "\u{1b}]8;;https://example.com/osc8\u{7}linked\u{1b}]8;;\u{7}").utf8))
+            XCTAssertTrue(waitUntil { surface.readText()?.contains("plain  linked") == true })
+            let cellWidth = frame.width / CGFloat(surface.gridSize.cols)
+            let cellHeight = frame.height / CGFloat(surface.gridSize.rows)
+
+            func mouse(_ type: NSEvent.EventType, _ column: CGFloat,
+                       _ modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: (column + 0.5) * cellWidth,
+                                                  y: frame.height - cellHeight / 2),
+                    modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+            }
+
+            try host.mouseDown(with: mouse(.leftMouseDown, 4, []))
+            try host.mouseUp(with: mouse(.leftMouseUp, 4, []))
+            XCTAssertTrue(waitUntil { String(decoding: input, as: UTF8.self).contains("m") })
+            let ordinaryReports = String(decoding: input, as: UTF8.self)
+            XCTAssertTrue(ordinaryReports.contains("\u{1b}[<0;"))
+            XCTAssertTrue(ordinaryReports.contains("M"))
+            XCTAssertTrue(opened.isEmpty)
+
+            try host.mouseDown(with: mouse(.leftMouseDown, 4, .command))
+            try host.mouseDragged(with: mouse(.leftMouseDragged, 8, .command))
+            try host.mouseUp(with: mouse(.leftMouseUp, 4, .command))
+            try host.mouseDown(with: mouse(.leftMouseDown, 4, .command))
+            try host.mouseUp(with: mouse(.leftMouseUp, 4, .command))
+            try host.mouseDown(with: mouse(.leftMouseDown, 28, .command))
+            try host.mouseUp(with: mouse(.leftMouseUp, 28, .command))
+
+            // A Cmd click away from a link still sends a complete mouse gesture.
+            try host.mouseDown(with: mouse(.leftMouseDown, 45, .command))
+            try host.mouseUp(with: mouse(.leftMouseUp, 45, .command))
+            XCTAssertTrue(waitUntil { String(decoding: input, as: UTF8.self).filter { $0 == "m" }.count >= 2 })
+            XCTAssertEqual(opened, ["https://example.com/plain", "https://example.com/osc8"])
+            let reports = String(decoding: input, as: UTF8.self)
+            XCTAssertEqual(reports.filter { $0 == "M" }.count, 2)
+            XCTAssertEqual(reports.filter { $0 == "m" }.count, 2)
+        }
+        withExtendedLifetime(app) {}
+    }
+
     func testHostBackendDoesNotForkAPty() throws {
         let (app, surface) = try makeSurface()
         defer { _ = app }

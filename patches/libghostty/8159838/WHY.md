@@ -237,3 +237,9 @@ OSC 133（semantic prompt）是 shell 集成协议：shell 用它告诉终端「
 `ghostty_app_update_config` 原 void 入口吞掉异常；新增 `ghostty_app_update_config_checked`，条件求值先于 surface 更新，surface/应用错误或宿主拒绝传播 false。宿主可检查恢复旧配置的返回值。失败可能已经更新部分 surface，补丁不宣称跨磁盘/所有 surface 的原子事务；恢复失败必须保留状态未确认，不装成功。既有 void 入口保留给上游调用方，不改原 ABI/字段布局。
 
 两入口仅由 full 引擎宿主使用；Android libghostty-vt 构建不应用此 full 补丁、不增加 Core ABI。锁定 pin 不变，构建/SDK 符号与头校验必须包含第四份补丁，旧 SDK 不得通过。实际行为/故障范围记在 `docs/reference/macos-terminal-settings.md`，未修改 vendor 工作树。
+
+## 0005：macOS 鼠标报告期间的 Cmd+单击
+
+tmux 开启鼠标报告时，Surface 会跳过链接悬停检测，并将按下和抬起交给终端应用。macOS 在按下时直接用引擎的链接检测判断 Cmd 手势，在同一单元格抬起时调用原有打开链接路径。拖到其它单元格会取消打开，已接管的手势仍由本地处理到抬起。普通鼠标操作和非链接上的 Cmd+点击继续报告给终端应用。宿主原有的 HTTP/HTTPS 过滤继续执行。
+
+用 `testCommandClickOpensLinksWhileMouseReportingIsEnabled` 向实际 Surface 注入按钮移动与 SGR 鼠标报告模式，验证纯文本链接、OSC 8、拖动取消及完整的远端按键报告。锁定 pin 与 C ABI 保持不变。

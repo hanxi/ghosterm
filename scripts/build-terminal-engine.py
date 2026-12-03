@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PIN = "81598385d608dda4946093d6d6a234d204a2f225"
 PATCHES = tuple(ROOT / "patches/libghostty/8159838" / name for name in (
     "0001-host-io-backend.patch", "0002-program-status.patch", "0003-semantic-prompt.patch",
-    "0004-config-candidate.patch"))
+    "0004-config-candidate.patch", "0005-macos-reported-link-click.patch"))
 
 
 def run(command, **kwargs):
@@ -131,7 +131,7 @@ def main():
                 backup.rename(destination)
             raise
     run(["git", "-C", vendor, "diff", "--quiet", "HEAD", "--"])
-    print("PASS full libghostty host engine: unchanged vendor pin, 4 patches, no session/replica API", flush=True)
+    print(f"PASS full libghostty host engine: unchanged vendor pin, {len(PATCHES)} patches, no session/replica API", flush=True)
     return 0
 
 
