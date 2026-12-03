@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "revokedKeyIds": [],
+  "keys": [
+    {
+      "id": "9b81341e2468b474a84e863573db01b36373c498bdb251cf18b4f42c15251a8d",
+      "publicKey": "SwV6H41Z1hSu/dfudQZo3VVbNjYYTKUHnJSSL3OfavM=",
+      "algorithm": "ed25519",
+      "publisher": "Ghosterm",
+      "pluginIds": [
+        "org.ghosterm.preview",
+        "org.ghosterm.table"
+      ]
+    }
+  ]
+}
