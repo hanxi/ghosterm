@@ -16,7 +16,7 @@ struct TabStrip: View {
                             TabChip(tab: tab, isActive: tab.id == tabs.activeTabID, tabsForDrag: tabs,
                                     selection: ChromePalette(model: model).selection)
                                 .id(tab.id)
-                                .modifier(TabInteraction(model: model, tabs: tabs, tab: tab))
+                                .modifier(TabInteraction(model: model, tabs: tabs, tab: tab, usesDragHandle: false))
                         }
                     }
                     .padding(.vertical, 2)
@@ -29,6 +29,7 @@ struct TabStrip: View {
             }
             NewConnectionButton(tint: ChromePalette(model: model).foreground).frame(width: DS.controlSize, height: DS.controlSize)
         }
+        .background(TitleBarDragMonitor())
         .modifier(ChromeSurface(palette: ChromePalette(model: model)))
     }
 }
@@ -50,9 +51,6 @@ struct TabChip: View {
 
     var body: some View {
         HStack(spacing: DS.Padding.xs) {
-            if let tabsForDrag {
-                TabDragHandle(tabs: tabsForDrag, tab: tab)
-            }
             StatusDot(status: tab.status)
             Text(tab.title).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity)
@@ -80,7 +78,7 @@ struct TabChip: View {
                     .background(Capsule().fill(Color.secondary.opacity(0.2)))
                     .help("\(tab.workspacePanes.count) 个分屏窗格")
             }
-            TabCloseButton(tab: tab, visible: hovering)
+            Color.clear.frame(width: 16, height: 16).accessibilityHidden(true)
         }
         .padding(.horizontal, DS.Padding.s)
         .padding(.vertical, DS.Padding.xs)
@@ -90,6 +88,15 @@ struct TabChip: View {
                 .fill(isActive ? selection
                                : Color.clear)
         )
+        .overlay {
+            if let tabsForDrag {
+                TabDragSourceView(tabID: tab.id, tabs: tabsForDrag, excludesCloseButton: hovering)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            TabCloseButton(tab: tab, visible: hovering)
+                .padding(.trailing, DS.Padding.s)
+        }
         .contentShape(Rectangle())
         .background(HoverTracking(hovering: $hovering, identifier: "tab-\(tab.id)"))
         .help("\(tab.title) · \(tab.subtitle)\n\(tab.status.label)")
@@ -125,4 +132,80 @@ extension Notification.Name {
     /// 标签胶囊上的关闭按钮 → 交给 TabManager 发确认请求
     /// （视图不直接改 tabs：TabManager 是结构的唯一写入者）。
     static let ghostermRequestCloseTab = Notification.Name("Ghosterm.requestCloseTab")
+}
+
+
+/// 顶栏横向滚动视口也会接收空白处的点击。按原生命中目标分派整个鼠标序列。
+private struct TitleBarDragMonitor: NSViewRepresentable {
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ nsView: MonitorView, context: Context) {}
+
+    final class MonitorView: NSView {
+        private var eventMonitor: Any?
+        private weak var dragSource: TabDragSourceView.DragView?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
+            eventMonitor = nil
+            dragSource = nil
+            guard window != nil else { return }
+            eventMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+            ) { [weak self] event in
+                self?.route(event) == true ? nil : event
+            }
+        }
+
+        deinit {
+            if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
+        }
+
+        private func route(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window else { return false }
+            if event.type == .leftMouseDragged, let dragSource {
+                dragSource.mouseDragged(with: event)
+                if dragSource.didStartDrag { self.dragSource = nil }
+                return true
+            }
+            if event.type == .leftMouseUp, let dragSource {
+                self.dragSource = nil
+                dragSource.mouseUp(with: event)
+                return true
+            }
+
+            let point = event.locationInWindow
+            guard event.type == .leftMouseDown,
+                  bounds.contains(convert(point, from: nil)),
+                  let frame = window.contentView?.superview else { return false }
+            dragSource = nil
+            let hit = frame.hitTest(frame.superview?.convert(point, from: nil) ?? point)
+            if let source = hit as? TabDragSourceView.DragView {
+                guard !source.excludesCloseButton(at: point) else { return false }
+                dragSource = source
+                source.mouseDown(with: event)
+                return true
+            }
+            if hit is NSButton || tabContains(point, in: frame) {
+                return false
+            }
+            if event.clickCount == 2 {
+                WindowChrome.performDoubleClickAction(on: window)
+            } else {
+                window.performDrag(with: event)
+            }
+            return true
+        }
+
+        private func tabContains(_ point: NSPoint, in view: NSView) -> Bool {
+            if let source = view as? TabDragSourceView.DragView,
+               let clip = source.enclosingScrollView?.contentView,
+               clip.bounds.contains(clip.convert(point, from: nil)) {
+                return source.bounds.contains(source.convert(point, from: nil))
+            }
+            return view.subviews.contains { tabContains(point, in: $0) }
+        }
+    }
 }

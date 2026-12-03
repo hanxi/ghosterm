@@ -59,6 +59,7 @@ GEOMETRY = "TabStripVisibilityTests/testNavigationGeometryForEmptySingleAndMulti
 ORDER = "TabWindowTests/testBothNavigationsSelectAndReorderByIdentity"
 FOCUS = "TabWindowTests/testNavigationChangesKeepLiveHostsProcessesAndKeyboardFocus"
 CLOSE = "TabWindowTests/testCloseButtonConfirmsTheTargetAndKeepsAnEmptyWindow"
+DRAG_ROUTE = "TabWindowTests/testTopTabBodyAndEmptySpaceRouteToDifferentDragTargets"
 NAVIGATION = [
     ("顶部空带", "Sources/GhostermApp/RootView.swift",
      "                panes\n", "                Color.clear.frame(height: showsSidebar ? WindowChrome.barHeight : 0)\n                panes\n",
@@ -85,6 +86,12 @@ NAVIGATION = [
     ("标签重排", "Sources/GhostermApp/TabInteraction.swift",
      "tabs.move(tab, to: index)", "_ = (tab, index)",
      ORDER, GEOMETRY, "重排必须更新同一标签清单"),
+    ("顶栏标签拖动", "Sources/GhostermApp/TabInteraction.swift",
+     "override var mouseDownCanMoveWindow: Bool { false }", "override var mouseDownCanMoveWindow: Bool { true }",
+     DRAG_ROUTE, GEOMETRY, "标题栏不能劫持标签拖动"),
+    ("顶栏空白拖动", "Sources/GhostermApp/TabStrip.swift",
+     "window.performDrag(with: event)", "_ = event",
+     DRAG_ROUTE, GEOMETRY, "最后一个标签与加号之间的空白必须交给窗口"),
     ("关闭确认", "Sources/GhostermApp/RootView.swift",
      "            tabs.requestClose(tab)", "            tabs.close(tab)",
      CLOSE, ORDER, "关闭必须询问被点击的标签"),

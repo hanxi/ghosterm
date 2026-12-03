@@ -62,7 +62,7 @@ import XCTest
                                                        timestamp: ProcessInfo.processInfo.systemUptime,
                                                        windowNumber: window.windowNumber, context: nil,
                                                        eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
+            NSApp.sendEvent(event)
         }
         settle()
     }

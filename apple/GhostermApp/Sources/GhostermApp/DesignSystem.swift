@@ -175,7 +175,7 @@ private struct DSFontModifier: ViewModifier {
     }
 }
 
-/// 导航尺寸与拖动区域；底色由窗口风格统一提供。
+/// 导航行尺寸；底色由窗口风格统一提供。
 struct NavigationBar<Content: View>: View {
     var spacing: CGFloat = DS.Padding.s
     @ViewBuilder var content: Content
@@ -184,11 +184,6 @@ struct NavigationBar<Content: View>: View {
         HStack(spacing: spacing) { content }
             .padding(.horizontal, DS.Padding.s)
             .frame(height: WindowChrome.barHeight)
-            // 空白处可拖动窗口（标题栏本职）——放在背景层，控件优先。
-            .background(WindowDragArea())
-            // 标签和滚动区会吃掉背景视图的第二次点击，独立监视器把它
-            // 恢复成系统标题栏的双击缩放 / 最小化行为。
-            .background(TitleBarDoubleClickMonitor())
     }
 }
 

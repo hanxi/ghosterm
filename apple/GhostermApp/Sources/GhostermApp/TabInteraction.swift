@@ -9,17 +9,27 @@ struct TabInteraction: ViewModifier {
     @ObservedObject var tabs: TabManager
     @ObservedObject var tab: TerminalTab
 
+    var usesDragHandle = true
+
     func body(content: Content) -> some View {
+        tabActions(content.contentShape(Rectangle()))
+            .onDrop(of: [UTType(importedAs: tabDragType)], delegate: TabDropDelegate(tabs: tabs, targetID: tab.id))
+    }
+
+    @ViewBuilder private func tabActions<V: View>(_ content: V) -> some View {
+        if usesDragHandle {
+            // 保留 List 的 SwiftUI 拖放参与者，以维持侧栏普通点击路由。
+            menuAndAccessibility(content.onTapGesture { tabs.activate(tab) })
+                .onDrag { NSItemProvider() }
+        } else {
+            menuAndAccessibility(content)
+        }
+    }
+
+    private func menuAndAccessibility<V: View>(_ content: V) -> some View {
         content
-            .contentShape(Rectangle())
-            .onTapGesture { tabs.activate(tab) }
             .accessibilityAction { tabs.activate(tab) }
             .contextMenu { TabContextMenu(model: model, tabs: tabs, tab: tab) }
-            // 保留 SwiftUI 的拖放参与者以维持 List / ScrollView 的原生点击
-            // 路由，但标签主体不再提供拖动数据。真正的重排入口在
-            // TabDragHandle，普通点击因此不会创建拖动会话。
-            .onDrag { NSItemProvider() }
-            .onDrop(of: [UTType(importedAs: tabDragType)], delegate: TabDropDelegate(tabs: tabs, targetID: tab.id))
     }
 }
 
@@ -27,7 +37,7 @@ struct TabInteraction: ViewModifier {
 ///
 /// SwiftUI 的 `.onDrag` 会在部分 macOS 版本的第一次点击后立刻启动拖动，
 /// 与标签选择争抢同一个事件。把手用 AppKit 的 4pt 起拖阈值自行启动
-/// `NSDraggingSession`，标签主体因此不会再拥有拖动手势。
+/// `NSDraggingSession`。顶部标签正文复用同一个原生拖动源。
 struct TabDragHandle: View {
     @ObservedObject var tabs: TabManager
     @ObservedObject var tab: TerminalTab
@@ -46,21 +56,28 @@ struct TabDragHandle: View {
     }
 }
 
-private struct TabDragSourceView: NSViewRepresentable {
+struct TabDragSourceView: NSViewRepresentable {
     let tabID: UUID
     let tabs: TabManager
+    var excludesCloseButton = false
 
-    func makeNSView(context: Context) -> DragView { DragView(tabID: tabID, tabs: tabs) }
+    func makeNSView(context: Context) -> DragView {
+        let view = DragView(tabID: tabID, tabs: tabs)
+        updateNSView(view, context: context)
+        return view
+    }
     func updateNSView(_ nsView: DragView, context: Context) {
         nsView.tabID = tabID
         nsView.tabs = tabs
+        nsView.excludesCloseButton = excludesCloseButton
     }
 
     final class DragView: NSView, NSDraggingSource {
         var tabID: UUID
         var tabs: TabManager
+        var excludesCloseButton = false
         private var downPoint: NSPoint?
-        private var didStartDrag = false
+        private(set) var didStartDrag = false
 
         init(tabID: UUID, tabs: TabManager) {
             self.tabID = tabID
@@ -69,6 +86,15 @@ private struct TabDragSourceView: NSViewRepresentable {
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+        // AppKit 的原生标题栏不得把标签鼠标事件接管为移窗。
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        func excludesCloseButton(at point: NSPoint) -> Bool {
+            let closeBounds = NSRect(x: bounds.maxX - DS.Padding.s - 16, y: bounds.midY - 8,
+                                     width: 16, height: 16)
+            return excludesCloseButton && closeBounds.contains(convert(point, from: nil))
+        }
 
         override func mouseDown(with event: NSEvent) {
             downPoint = convert(event.locationInWindow, from: nil)
@@ -86,7 +112,8 @@ private struct TabDragSourceView: NSViewRepresentable {
             pasteboardItem.setString(tab.id.uuidString,
                                      forType: NSPasteboard.PasteboardType(tabDragType))
             let item = NSDraggingItem(pasteboardWriter: pasteboardItem)
-            item.setDraggingFrame(bounds,
+            let imageFrame = NSRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18)
+            item.setDraggingFrame(imageFrame,
                                   contents: NSImage(systemSymbolName: "rectangle.on.rectangle",
                                                     accessibilityDescription: "标签页"))
             beginDraggingSession(with: [item], event: event, source: self)

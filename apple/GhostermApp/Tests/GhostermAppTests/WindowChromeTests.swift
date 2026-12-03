@@ -110,14 +110,7 @@ final class WindowChromeTests: XCTestCase {
                                     + "否则导航控件会压在红绿灯上")
     }
 
-    /// 双击顶栏 = 系统的「双击窗口标题栏以…」行为，**按系统设置走**。
-    ///
-    /// 用户实测「双击右边的标题栏无法放大缩小窗口」——顶栏里那片当前标签
-    /// 胶囊 / 标签条有自己的命中区，把双击吃掉了，后面那层 WindowDragArea
-    /// 收不到。修法是给这些控件挂 `.titleBarDoubleClick()`（见 TabStrip），
-    /// 而它的动作由本函数决定：必须尊重 AppleActionOnDoubleClick，
-    /// 否则用户设成「最小化」时会觉得「双击不听话」。
-    @MainActor
+    /// 双击顶栏空白处遵循系统的「双击窗口标题栏以…」设置。
     func testDoubleClickHonorsSystemPreference() {
         let key = "AppleActionOnDoubleClick"
         let saved = UserDefaults.standard.string(forKey: key)

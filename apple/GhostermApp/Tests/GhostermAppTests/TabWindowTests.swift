@@ -42,9 +42,10 @@ import XCTest
         for tab in [a, b, c] { tab.title = "Duplicate"; f.model.tabs.add(tab) }
         for placement in TabPlacement.allCases {
             f.model.preferences.tabPlacement = placement; f.settle()
+            f.model.tabs.activate(b); f.settle()
             let target = try f.tabView(a.id)
             try f.click(target.convert(NSPoint(x: target.bounds.midX, y: target.bounds.midY), to: nil))
-            XCTAssertEqual(f.model.tabs.activeTabID, a.id, "点击实际标签必须按 UUID 选中")
+            XCTAssertEqual(f.model.tabs.activeTabID, a.id, "点击实际标签必须按 UUID 选中（\(placement)）")
             TabDropDelegate.move(c.id, onto: a.id, in: f.model.tabs); f.settle()
             XCTAssertEqual(f.model.tabs.tabs.map(\.id).first, c.id, "重排必须更新同一标签清单")
             let views = try f.model.tabs.tabs.map { tab -> (UUID, CGRect) in
@@ -58,6 +59,42 @@ import XCTest
             XCTAssertEqual(f.model.tabs.tabs.map(\.id), before, "失效拖动不得回落到当前标签")
             f.model.tabs.move(a, to: 0)
         }
+    }
+
+    func testTopTabBodyAndEmptySpaceRouteToDifferentDragTargets() throws {
+        let window = DragRecordingWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600),
+                                         styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                                         backing: .buffered, defer: false)
+        let f = try TabWindowFixture(window: window); defer { f.close() }
+        f.model.preferences.tabPlacement = .top
+        let tab = TerminalTab(kind: .localFiles)
+        f.model.tabs.add(tab)
+        f.settle()
+
+        let hover = try f.tabView(tab.id)
+        let body = hover.convert(NSPoint(x: hover.bounds.midX, y: hover.bounds.midY), to: nil)
+        let frameView = try XCTUnwrap(f.root.superview)
+        let hit = frameView.hitTest(frameView.superview?.convert(body, from: nil) ?? body)
+        let source = try XCTUnwrap(hit as? TabDragSourceView.DragView, "标签正文必须命中原生拖动源")
+        XCTAssertEqual(source.tabID, tab.id)
+        XCTAssertFalse(source.mouseDownCanMoveWindow, "标题栏不能劫持标签拖动")
+
+        let plus = try XCTUnwrap(f.views(NSButton.self).first { $0.identifier?.rawValue == "new-connection" })
+        let plusFrame = plus.convert(plus.bounds, to: nil)
+        let tabFrame = hover.convert(hover.bounds, to: nil)
+        let blank = NSPoint(x: (tabFrame.maxX + plusFrame.minX) / 2, y: body.y)
+        func sendDown(at point: NSPoint) throws {
+            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+                                                       modifierFlags: [], timestamp: 0,
+                                                       windowNumber: window.windowNumber, context: nil,
+                                                       eventNumber: 1, clickCount: 1, pressure: 1))
+            NSApp.sendEvent(down)
+        }
+        try sendDown(at: body)
+        XCTAssertNil(window.dragStart, "窗口拖动路由必须放行标签正文")
+        XCTAssertGreaterThan(plusFrame.minX, tabFrame.maxX, "必须采样真实空白")
+        try sendDown(at: blank)
+        XCTAssertEqual(window.dragStart, blank, "最后一个标签与加号之间的空白必须交给窗口")
     }
 
     func testCloseButtonConfirmsTheTargetAndKeepsAnEmptyWindow() throws {
@@ -110,5 +147,13 @@ import XCTest
         f.window.performClose(nil)
         XCTAssertEqual(requested, 1, "窗口关闭必须走统一的退出确认入口")
         XCTAssertTrue(f.window.isVisible, "退出裁决前不能先销毁工作区")
+    }
+}
+
+private final class DragRecordingWindow: NSWindow {
+    private(set) var dragStart: NSPoint?
+
+    override func performDrag(with event: NSEvent) {
+        dragStart = event.locationInWindow
     }
 }
