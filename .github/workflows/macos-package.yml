@@ -64,10 +64,13 @@ env:
 jobs:
   # ---------------------------------------------------------------- macOS 出包
   mac-package:
-    name: Package macOS app（${{ inputs.channel }}）
+    name: macOS（${{ inputs.channel }} / ${{ matrix.shard }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.gates == 'full' && '["package","terminal","tab-chrome","sidebar","updates","ssh","tmux"]' || '["package"]') }}
     runs-on: macos-15
-    # full 轨包含 Apple、打包和安装脚本变异，打包验证本身会多次出包。
-    # Apple 闸门在 macOS runner 上可能超过两小时，不能让 job 超时取消正式发布。
+    # 分片使用各自的检出与构建目录；调用方等待整个工作流成功。
     timeout-minutes: 360
     env:
       INPUT_VERSION: ${{ inputs.version }}
@@ -122,7 +125,7 @@ jobs:
             tmp/ghostty-resources
           key: terminal-${{ runner.os }}-${{ steps.pin.outputs.value }}-${{ hashFiles('patches/libghostty/**', 'scripts/build-ghostty.sh', 'scripts/build-terminal-engine.py') }}
 
-      - name: 安装依赖（librsvg / ImageMagick / bash / Pillow）
+      - name: 安装构建与测试依赖
         run: |
           set -euo pipefail
           # **bash 必须在列**：macOS 自带的 /bin/bash 是 3.2，而
@@ -134,19 +137,28 @@ jobs:
           # coreutils 是给变异验证的 `gt_timeout` 用的：runner 上没有 GNU
           # `timeout`（只有 brew 的 `gtimeout`），而变异脚本要靠超时才有界——
           # CI 实测踩过「命令不存在 = 非零 = 被当成断言变红」的假牙。
-          brew install librsvg imagemagick bash coreutils pkg-config openssl@3
+          formulas=(bash coreutils pkg-config openssl@3)
+          if [ "${{ matrix.shard }}" = package ]; then
+            formulas+=(librsvg imagemagick)
+          fi
+          if [ "${{ inputs.gates }}" = full ]; then formulas+=(tmux); fi
+          brew install "${formulas[@]}"
           # openssl@3 is keg-only; runner's default pkg-config may select OpenSSL 4.
           HOST_OPENSSL_PREFIX="$(brew --prefix openssl@3)"
           echo "PKG_CONFIG_PATH=${HOST_OPENSSL_PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}" >> "$GITHUB_ENV"
           echo "${HOST_OPENSSL_PREFIX}/bin" >> "$GITHUB_PATH"
-          if [ "${{ inputs.gates }}" = full ]; then brew install tmux; fi
+          bash --version | head -1
+
+      - name: 安装图标检查工具
+        if: matrix.shard == 'package'
+        run: |
+          set -euo pipefail
           python3 -m venv tmp/venv-icons
           tmp/venv-icons/bin/python -m pip install --quiet --upgrade pip pillow
           tmp/venv-icons/bin/python -c 'import PIL; print("Pillow", PIL.__version__)'
-          bash --version | head -1
 
       - name: 验证 Lua 插件渠道与锁定源码
-        if: env.MACOS_PLUGIN_LUA == 'true'
+        if: matrix.shard == 'package' && env.MACOS_PLUGIN_LUA == 'true'
         env:
           GHOSTERM_PLUGIN_CHANNEL: ${{ vars.MACOS_PLUGIN_CHANNEL }}
           GHOSTERM_PLUGIN_CHANNEL_ROOT: ${{ vars.MACOS_PLUGIN_CHANNEL_ROOT }}
@@ -209,7 +221,12 @@ jobs:
           fi
           bash scripts/gate-ghostty-patch.sh
 
+      - name: 构建分片所需的共享核心
+        if: matrix.shard != 'package'
+        run: bash scripts/build-core.sh
+
       - name: 轻闸门（core + ABI + 图标一致性）
+        if: matrix.shard == 'package'
         run: |
           set -euo pipefail
           bash scripts/gate.sh
@@ -217,17 +234,9 @@ jobs:
           # 上面那步已经把 Pillow 装进 venv 了。真跑不了要红，不能绿得没牙。
           PATH="$PWD/tmp/venv-icons/bin:$PATH" bash scripts/build-icons.sh check
 
-      # 打包链自己的牙（内嵌依赖 / code seal / 谎报最低系统 / 随包主题 / 配色集
-      # 定位 / 公证守卫）。它依赖 GhosttyKit.xcframework 与随包主题，
-      # 所以排在「构建 libghostty」之后——本地一直是手工跑，
-      # 从干净检出验证，不能让开发机资源掩盖缺失依赖。
-      # A6 在缺随包主题时打的是 SKIP，这里一律判失败：打包轨的口径是主题必须随包。
-      #
-      # 排在 Apple 长闸门**之前**的理由是纯账面的：这一步 CI 上只要 ~2 分钟，
-      # Apple 那一步要 ~50 分钟。前两轮 full 轨都是跑到第 50 分钟才撞出打包链
-      # 的问题（一次是 unbound variable、一次是取源写死 zig-pkg），每轮白等 48 分钟。
+      # 打包变异在干净检出上校验随包主题、依赖、签名与公证守卫。
       - name: 变异验证 macOS 打包（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'package' && inputs.gates == 'full'
         run: |
           set -euo pipefail
           PATH="$PWD/tmp/venv-icons/bin:$PATH" \
@@ -240,7 +249,7 @@ jobs:
       # 变异验证。CI 与本地跑的是同一批脚本，本地绿而 CI 红时先怀疑环境。
       # 注意：**须在 libghostty 构建之后**——apple-app-gate 依赖 xcframework。
       - name: Apple Core 闸门（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'tmux'
         run: |
           set -euo pipefail
           command -v swift >/dev/null 2>&1 || {
@@ -250,7 +259,7 @@ jobs:
           GHOSTERM_APPLE_GATE_MODE=required bash scripts/apple-gate.sh
 
       - name: macOS 应用及终端闸门（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'sidebar'
         run: |
           set -euo pipefail
           export GHOSTERM_AUTOMATION_OFFSCREEN=1
@@ -259,7 +268,7 @@ jobs:
           bash scripts/terminal-gate.sh
 
       - name: Apple 变异 · 终端、Transport 与标签页（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'terminal'
         env:
           GHOSTERM_AUTOMATION_OFFSCREEN: '1'
         run: |
@@ -268,19 +277,26 @@ jobs:
           bash scripts/mutation-check-transport.sh
           bash scripts/mutation-check-tabs.sh
 
-      - name: Apple 变异 · 标签栏、侧栏与设置（full）
-        if: inputs.gates == 'full'
+      - name: Apple 变异 · 标签栏与窗口外观（full）
+        if: matrix.shard == 'tab-chrome'
         env:
           GHOSTERM_AUTOMATION_OFFSCREEN: '1'
         run: |
           set -euo pipefail
           python3 scripts/mutation-check-tab-chrome.py
-          bash scripts/mutation-check-sidebar-hover.sh
           bash scripts/mutation-check-chrome.sh
+
+      - name: Apple 变异 · 侧栏与设置（full）
+        if: matrix.shard == 'sidebar'
+        env:
+          GHOSTERM_AUTOMATION_OFFSCREEN: '1'
+        run: |
+          set -euo pipefail
+          bash scripts/mutation-check-sidebar-hover.sh
           bash scripts/mutation-check-settings.sh
 
       - name: Apple 变异 · 渲染与焦点（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'sidebar'
         env:
           GHOSTERM_AUTOMATION_OFFSCREEN: '1'
         run: |
@@ -291,7 +307,7 @@ jobs:
           bash scripts/mutation-check-occlusion.sh
 
       - name: Apple 变异 · 更新与默认入口（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'updates'
         env:
           GHOSTERM_AUTOMATION_OFFSCREEN: '1'
         run: |
@@ -300,7 +316,7 @@ jobs:
           bash scripts/mutation-check-default-entry.sh
 
       - name: Apple 变异 · SSH 认证（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'ssh'
         env:
           GHOSTERM_AUTOMATION_OFFSCREEN: '1'
         run: |
@@ -311,7 +327,7 @@ jobs:
           if grep -q SKIP tmp/ci-auth-mutations.log; then exit 1; fi
 
       - name: Apple 变异 · tmux（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'tmux'
         env:
           GHOSTERM_AUTOMATION_OFFSCREEN: '1'
         run: |
@@ -320,11 +336,11 @@ jobs:
           python3 scripts/mutation-check-tmux-ui.py
 
       - name: Lua 插件桥接闸门（full）
-        if: inputs.gates == 'full'
+        if: matrix.shard == 'tmux'
         run: bash scripts/gate-lua-plugin.sh
 
       - name: 导入 Developer ID 证书（release 轨且有 secret 才做）
-        if: inputs.channel == 'release'
+        if: matrix.shard == 'package' && inputs.channel == 'release'
         id: signing
         env:
           P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
@@ -352,7 +368,7 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
 
       - name: 配置公证凭据（release 轨、有 secret 且要求公证时）
-        if: inputs.channel == 'release' && steps.signing.outputs.mode == 'developer-id' && (github.event_name == 'push' || inputs.notarize)
+        if: matrix.shard == 'package' && inputs.channel == 'release' && steps.signing.outputs.mode == 'developer-id' && (github.event_name == 'push' || inputs.notarize)
         id: notary
         env:
           APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
@@ -369,6 +385,7 @@ jobs:
           echo "profile=ghosterm-notary" >> "$GITHUB_OUTPUT"
 
       - name: 出包（dmg + zip + 校验和）
+        if: matrix.shard == 'package'
         env:
           GHOSTERM_UPDATE_PUBLIC_KEY: ${{ vars.MACOS_UPDATE_PUBLIC_KEY }}
           GHOSTERM_PLUGIN_CHANNEL: ${{ vars.MACOS_PLUGIN_CHANNEL }}
@@ -400,6 +417,7 @@ jobs:
           ls -la dist
 
       - name: 无证书更新签名与安装回归
+        if: matrix.shard == 'package'
         run: |
           set -euo pipefail
           mkdir -p tmp/update-tests
@@ -408,7 +426,7 @@ jobs:
           python3 scripts/test-macos-update-install.py
 
       - name: 更新清单与独立 Ed25519 签名
-        if: github.event_name != 'pull_request'
+        if: matrix.shard == 'package' && github.event_name != 'pull_request'
         env:
           GHOSTERM_UPDATE_PRIVATE_KEY: ${{ secrets.MACOS_UPDATE_PRIVATE_KEY }}
         run: |
@@ -419,7 +437,7 @@ jobs:
             --commit "$GITHUB_SHA" --signer apple/GhostermApp/.build/artifacts/sparkle/Sparkle/bin/sign_update
 
       - name: 验证候选包的实际更新签名
-        if: github.event_name != 'pull_request' && github.repository == 'hanxi/ghosterm'
+        if: matrix.shard == 'package' && github.event_name != 'pull_request' && github.repository == 'hanxi/ghosterm'
         env:
           GHOSTERM_UPDATE_PUBLIC_KEY: ${{ vars.MACOS_UPDATE_PUBLIC_KEY }}
         run: |
@@ -436,6 +454,7 @@ jobs:
             --asset-directory "$STAGED_ASSETS" --commit "$GITHUB_SHA" --update-public-key "$GHOSTERM_UPDATE_PUBLIC_KEY"
 
       - name: 一键安装脚本集成与变异验证
+        if: matrix.shard == 'package'
         run: |
           set -euo pipefail
           ARCHIVES=(dist/*.zip)
@@ -443,6 +462,7 @@ jobs:
           python3 scripts/mutation-check-install-macos.py --archive "${ARCHIVES[0]}"
 
       - name: 上传 workflow artifact
+        if: matrix.shard == 'package'
         uses: actions/upload-artifact@v4
         with:
           name: Ghosterm-macOS-${{ inputs.channel }}-${{ github.sha }}
@@ -459,11 +479,12 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-logs-${{ inputs.channel }}-${{ github.sha }}
+          name: ci-logs-${{ inputs.channel }}-${{ matrix.shard }}-${{ github.sha }}
           path: |
             tmp/*test.log
             tmp/apple-e2e.log
             tmp/*mut*.log
+            tmp/default-entry-*/*.log
             tmp/terminal-engine/build.log
             core/build/Testing/Temporary/LastTest.log
           retention-days: 7

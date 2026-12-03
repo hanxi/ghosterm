@@ -39,9 +39,18 @@ restore() {
 trap restore EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+build_tests() {
+  local log=$1 rc=0
+  gt_timeout 900 xcrun swift build --build-tests --package-path "$WORK/apple/GhostermApp" >"$log" 2>&1 || rc=$?
+  if [ "$rc" != 0 ]; then
+    cat "$log" >&2
+    echo "默认入口测试构建失败，退出码 ${rc}，日志 ${log}" >&2
+    return 1
+  fi
+}
 probe() {
   local expected=$1 filter=$2 log=$3 test="${2##*/}" rc=0
-  gt_timeout 240 xcrun swift test --package-path "$WORK/apple/GhostermApp" --filter "$filter" >"$log" 2>&1 || rc=$?
+  gt_timeout 240 xcrun swift test --skip-build --package-path "$WORK/apple/GhostermApp" --filter "$filter" >"$log" 2>&1 || rc=$?
   if [ "$expected" = green ]; then
     if [ "$rc" = 0 ] && grep -Eq "Test Case .* ${test}\\]' passed" "$log" &&
        grep -Eq 'Executed 1 test, with 0 failures' "$log"; then return; fi
@@ -56,6 +65,7 @@ local_test=DefaultSessionTests/testOrdinaryLocalSessionsHaveIndependentPTYsAndCl
 startup_test=DefaultSessionTests/testStartupIsIdempotentAndDoesNotRestoreOldSessions
 split_test=DefaultSessionTests/testDefaultSplitInheritsDirectoryAndKeepsOriginalTask
 control_test=HostListTests/testReadingDoesNotMutateConfig
+build_tests "$WORK/baseline-build.log"
 for target in "$local_test" "$startup_test" "$split_test" "$control_test"; do
   probe green "$target" "$WORK/baseline-${target##*/}.log"
 done
@@ -81,11 +91,13 @@ old, new = specs[scenario]
 assert text.count(old) == 1, ('mutation anchor drift', scenario)
 p.write_text(text.replace(old, new) + '\n// ' + mark + '\n')
 PY
+  build_tests "$WORK/$scenario-build.log"
   probe red "$target" "$WORK/$scenario-red.log"
   probe green "$control_test" "$WORK/$scenario-control.log"
   echo "PASS default-entry/${scenario}：目标红、同变异对照绿"
 done
 restore
+build_tests "$WORK/restored-build.log"
 for target in "$local_test" "$startup_test" "$split_test"; do
   probe green "$target" "$WORK/restored-${target##*/}.log"
 done
