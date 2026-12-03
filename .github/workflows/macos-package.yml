@@ -96,25 +96,6 @@ jobs:
           version="$(bash scripts/resolve-formal-release-version.sh "$INPUT_VERSION")"
           printf 'INPUT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
 
-      - name: 验证 Lua 插件渠道与锁定源码
-        if: env.MACOS_PLUGIN_LUA == 'true'
-        env:
-          GHOSTERM_PLUGIN_CHANNEL: ${{ vars.MACOS_PLUGIN_CHANNEL }}
-          GHOSTERM_PLUGIN_CHANNEL_ROOT: ${{ vars.MACOS_PLUGIN_CHANNEL_ROOT }}
-          GHOSTERM_PLUGIN_CHANNEL_URL: ${{ vars.MACOS_PLUGIN_CHANNEL_URL }}
-        run: |
-          set -euo pipefail
-          if [[ $INPUT_CHANNEL == release ||
-                -n "${GHOSTERM_PLUGIN_CHANNEL}${GHOSTERM_PLUGIN_CHANNEL_ROOT}${GHOSTERM_PLUGIN_CHANNEL_URL}" ]]; then
-            bash scripts/check-plugin-channel-url.sh "$GHOSTERM_PLUGIN_CHANNEL" \
-              "$GHOSTERM_PLUGIN_CHANNEL_ROOT" "$GHOSTERM_PLUGIN_CHANNEL_URL"
-          fi
-          mkdir -p "$TMPDIR"
-          archive="$TMPDIR/lua-5.5.1.tar.gz"
-          curl --fail --silent --show-error --location --retry 3 \
-            https://www.lua.org/ftp/lua-5.5.1.tar.gz -o "$archive"
-          printf 'GHOSTERM_LUA_ARCHIVE=%s\n' "$archive" >> "$GITHUB_ENV"
-
       - name: 取 vendor pin
         run: bash scripts/fetch-vendor-pin.sh
 
@@ -163,6 +144,25 @@ jobs:
           tmp/venv-icons/bin/python -m pip install --quiet --upgrade pip pillow
           tmp/venv-icons/bin/python -c 'import PIL; print("Pillow", PIL.__version__)'
           bash --version | head -1
+
+      - name: 验证 Lua 插件渠道与锁定源码
+        if: env.MACOS_PLUGIN_LUA == 'true'
+        env:
+          GHOSTERM_PLUGIN_CHANNEL: ${{ vars.MACOS_PLUGIN_CHANNEL }}
+          GHOSTERM_PLUGIN_CHANNEL_ROOT: ${{ vars.MACOS_PLUGIN_CHANNEL_ROOT }}
+          GHOSTERM_PLUGIN_CHANNEL_URL: ${{ vars.MACOS_PLUGIN_CHANNEL_URL }}
+        run: |
+          set -euo pipefail
+          if [[ $INPUT_CHANNEL == release ||
+                -n "${GHOSTERM_PLUGIN_CHANNEL}${GHOSTERM_PLUGIN_CHANNEL_ROOT}${GHOSTERM_PLUGIN_CHANNEL_URL}" ]]; then
+            bash scripts/check-plugin-channel-url.sh "$GHOSTERM_PLUGIN_CHANNEL" \
+              "$GHOSTERM_PLUGIN_CHANNEL_ROOT" "$GHOSTERM_PLUGIN_CHANNEL_URL"
+          fi
+          mkdir -p "$TMPDIR"
+          archive="$TMPDIR/lua-5.5.1.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://www.lua.org/ftp/lua-5.5.1.tar.gz -o "$archive"
+          printf 'GHOSTERM_LUA_ARCHIVE=%s\n' "$archive" >> "$GITHUB_ENV"
 
       - name: 构建锁定的 SSH 依赖
         run: python3 scripts/build-host-ssh2.py --fetch
