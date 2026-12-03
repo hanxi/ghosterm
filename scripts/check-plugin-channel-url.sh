@@ -45,7 +45,7 @@ for entry in channel-policy.json:65536 channel-policy.sig:64 policy.json:131072;
     set +o posix
     ulimit -Sf "$(( (limit + 1023) / 1024 ))" || exit 1
     exec curl --disable --silent --show-error --proto '=https' --globoff \
-      --connect-timeout 10 --max-time 30 --max-filesize "$limit" \
+      --connect-timeout 10 --max-time 30 --retry 3 --retry-max-time 60 --max-filesize "$limit" \
       --output "$WORK/$name" --write-out '%{http_code}' "${DIRECTORY%/}/$name"
   )" || {
     echo "Plugin channel download failed for $name (maximum $limit bytes)" >&2

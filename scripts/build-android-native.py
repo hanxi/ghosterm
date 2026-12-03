@@ -184,6 +184,8 @@ def main():
         run(['git', '-C', vendor, 'archive', PIN], stdout=output)
     with tarfile.open(archive) as handle:
         handle.extractall(engine, filter='data')
+    # Ghostty must not discover a Ghosterm release tag in the parent checkout.
+    run(['git', '-C', engine, 'init', '-q'])
     for patch in VT_PATCHES:
         run(['patch', '--batch', '--forward', '-p1', '-i', patch], cwd=engine)
     build_android_vt([zig, 'build', '-Demit-lib-vt=true', '-Demit-xcframework=false', '-Demit-docs=false',
