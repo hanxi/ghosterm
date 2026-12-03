@@ -4,7 +4,7 @@
 // 关键点：断言读的是**终端网格里的文本**（ghostty_surface_read_text），不是
 // 我们自己记的回调账——否则测的是自己的代码，不是 libghostty。
 import AppKit
-import GhostermTerminal
+@testable import GhostermTerminal
 import XCTest
 
 final class TerminalSurfaceTests: XCTestCase {
@@ -36,6 +36,74 @@ final class TerminalSurfaceTests: XCTestCase {
 
     private func debugBytes(_ data: Data) -> String {
         "[" + data.map { String(format: "%02x", $0) }.joined(separator: " ") + "]"
+    }
+
+    func testCommandClickOpensOnlyWebLinks() throws {
+        let app = try TerminalApp()
+        try autoreleasepool {
+            var opened: [String] = []
+            let surface = try TerminalSurface(app: app, frame: NSRect(x: 0, y: 0, width: 800, height: 600),
+                                              clipboard: .general) { opened.append($0.absoluteString) }
+            let host = TerminalHostView(surface: surface)
+            host.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+            surface.setSize(width: 800, height: 600)
+            surface.feed(Data((
+                "https://example.com/plain  \u{1b}]8;;http://example.com/osc8\u{7}web\u{1b}]8;;\u{7}  " +
+                "\u{1b}]8;;file:///example.command\u{7}local\u{1b}]8;;\u{7}  " +
+                "\u{1b}]8;;custom://example.com\u{7}custom\u{1b}]8;;\u{7}  " +
+                "\u{1b}]8;;https:///missing-host\u{7}invalid\u{1b}]8;;\u{7}"
+            ).utf8))
+            XCTAssertTrue(waitUntil { surface.readText()?.contains("web  local  custom  invalid") == true })
+            let cellWidth = host.frame.width / CGFloat(surface.gridSize.cols)
+            let cellHeight = host.frame.height / CGFloat(surface.gridSize.rows)
+
+            func event(_ type: NSEvent.EventType, column: CGFloat,
+                       modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: (column + 0.5) * cellWidth,
+                                                  y: host.frame.height - cellHeight / 2),
+                    modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+            }
+
+            func click(_ column: CGFloat, modifiers: NSEvent.ModifierFlags = .command) throws {
+                host.mouseDown(with: try event(.leftMouseDown, column: column, modifiers: modifiers))
+                host.mouseUp(with: try event(.leftMouseUp, column: column, modifiers: modifiers))
+            }
+
+            try click(4, modifiers: [])
+            try click(58)
+            try click(33)
+            try click(40)
+            try click(48)
+            host.rightMouseDown(with: try event(.rightMouseDown, column: 4, modifiers: .command))
+            host.rightMouseUp(with: try event(.rightMouseUp, column: 4, modifiers: .command))
+            host.mouseDown(with: try event(.leftMouseDown, column: 4, modifiers: .command))
+            host.mouseDragged(with: try event(.leftMouseDragged, column: 12, modifiers: .command))
+            host.mouseUp(with: try event(.leftMouseUp, column: 12, modifiers: .command))
+            let screenTop = try XCTUnwrap(NSScreen.screens.first).frame.maxY
+            let linkY = host.frame.height - cellHeight / 2
+            for kind: CGEventType in [.otherMouseDown, .otherMouseUp] {
+                let mouse = try XCTUnwrap(CGEvent(
+                    mouseEventSource: nil, mouseType: kind,
+                    mouseCursorPosition: CGPoint(x: 4.5 * cellWidth, y: screenTop - linkY),
+                    mouseButton: .center))
+                mouse.flags = .maskCommand
+                mouse.setIntegerValueField(.mouseEventButtonNumber, value: 3)
+                let side = try XCTUnwrap(NSEvent(cgEvent: mouse))
+                XCTAssertEqual(side.buttonNumber, 3)
+                XCTAssertEqual(side.locationInWindow.x, 4.5 * cellWidth, accuracy: 1)
+                XCTAssertEqual(side.locationInWindow.y, linkY, accuracy: 1)
+                if kind == .otherMouseDown { host.otherMouseDown(with: side) }
+                else { host.otherMouseUp(with: side) }
+            }
+
+            try click(4)
+            try click(28)
+            XCTAssertTrue(waitUntil { opened.count >= 2 })
+            XCTAssertEqual(opened, ["https://example.com/plain", "http://example.com/osc8"])
+        }
+        withExtendedLifetime(app) {}
     }
 
     func testHostBackendDoesNotForkAPty() throws {

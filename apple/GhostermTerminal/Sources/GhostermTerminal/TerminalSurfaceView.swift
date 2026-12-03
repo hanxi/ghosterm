@@ -305,22 +305,14 @@ public final class TerminalHostView: NSView, NSTextInputClient {
     public override func otherMouseDown(with event: NSEvent) {
         let p = ghosttyMousePos(from: event)
         surface.sendMousePos(x: p.x, y: p.y, modifiers: event.modifierFlags)
-        let button: TerminalSurface.MouseButton = switch event.buttonNumber {
-        case 2: .middle
-        case 3: .left   // GHOSTTY_MOUSE_FOUR = 4, 但 enum 没映射，按 left 降级
-        default: .unknown
-        }
+        let button = TerminalSurface.MouseButton(appKitButtonNumber: event.buttonNumber)
         surface.sendMouseButton(.press, button: button, modifiers: event.modifierFlags)
     }
 
     public override func otherMouseUp(with event: NSEvent) {
         let p = ghosttyMousePos(from: event)
         surface.sendMousePos(x: p.x, y: p.y, modifiers: event.modifierFlags)
-        let button: TerminalSurface.MouseButton = switch event.buttonNumber {
-        case 2: .middle
-        case 3: .left
-        default: .unknown
-        }
+        let button = TerminalSurface.MouseButton(appKitButtonNumber: event.buttonNumber)
         surface.sendMouseButton(.release, button: button, modifiers: event.modifierFlags)
     }
 

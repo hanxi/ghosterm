@@ -115,8 +115,19 @@ static bool cb_action(ghostty_app_t app, ghostty_target_s target, ghostty_action
         }
         return false;
     }
-    /* M1：只把「标题变化」透传出去，其余动作一律不消费（返回 false 让
-   * libghostty 走默认路径）。 */
+    if (action.tag == GHOSTTY_ACTION_OPEN_URL &&
+        (action.action.open_url.kind == GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN ||
+         action.action.open_url.kind == GHOSTTY_ACTION_OPEN_URL_KIND_OSC8)) {
+        if (target.tag == GHOSTTY_TARGET_SURFACE && target.target.surface) {
+            struct gt_ghostty_surface *s = ghostty_surface_userdata(target.target.surface);
+            if (s && s->cbs.open_web_link) {
+                s->cbs.open_web_link(
+                    s->cbs.userdata, action.action.open_url.url, action.action.open_url.len);
+            }
+        }
+        /* The host consumes rejected terminal links too. */
+        return true;
+    }
     if (target.tag == GHOSTTY_TARGET_SURFACE && target.target.surface) {
         struct gt_ghostty_surface *s = ghostty_surface_userdata(target.target.surface);
         if (s && action.tag == GHOSTTY_ACTION_SET_TITLE) {

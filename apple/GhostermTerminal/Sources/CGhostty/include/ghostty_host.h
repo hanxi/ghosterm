@@ -57,6 +57,7 @@ typedef struct {
     bool (*clipboard_read)(void *ud, void *request);
     void (*clipboard_confirm)(void *ud, void *request, const char *text, size_t len, bool read);
     void (*clipboard_write)(void *ud, const char *text, size_t len, bool confirm);
+    void (*open_web_link)(void *ud, const char *url, size_t len);
 } gt_host_callbacks_t;
 
 void gt_ghostty_surface_clipboard_complete(

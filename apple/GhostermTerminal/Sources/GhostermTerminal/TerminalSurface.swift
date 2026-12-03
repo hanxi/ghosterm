@@ -324,6 +324,7 @@ public final class TerminalSurface {
         var onProgramStatus: ((ProgramStatusReport) -> Void)?
         var onSemanticPrompt: ((SemanticPromptEvent) -> Void)?
         var onPwd: ((String) -> Void)?
+        var openWebLink: (@MainActor (URL) -> Void)?
         var clipboardDeny: ((UnsafeMutableRawPointer) -> Void)?
         var clipboardRead: ((UnsafeMutableRawPointer) -> Bool)?
         var clipboardConfirm: ((UnsafeMutableRawPointer, String, Bool) -> Void)?
@@ -337,7 +338,8 @@ public final class TerminalSurface {
     }
 
     init(app: TerminalApp, frame: NSRect = NSRect(x: 0, y: 0, width: 800, height: 600),
-         clipboard: NSPasteboard) throws {
+         clipboard: NSPasteboard,
+         openWebLink: @escaping @MainActor (URL) -> Void = { _ = NSWorkspace.shared.open($0) }) throws {
         self.clipboard = clipboard
         self.view = SurfaceAnchorView(frame: frame)
         // 不要在这里设 wantsLayer：libghostty 的 Metal 渲染器要把 view 做成
@@ -346,6 +348,7 @@ public final class TerminalSurface {
         // layer-backed，它的赋值路径会走进另一条分支，画面全黑。
 
         let box = self.box
+        box.openWebLink = openWebLink
         var cbs = gt_host_callbacks_t()
         cbs.userdata = Unmanaged.passUnretained(box).toOpaque()
         cbs.write = { ud, data, len in
@@ -380,6 +383,20 @@ public final class TerminalSurface {
             guard let ud = ud, let pwd = pwd else { return }
             let box = Unmanaged<CallbackBox>.fromOpaque(ud).takeUnretainedValue()
             box.onPwd?(String(cString: pwd))
+        }
+
+        cbs.open_web_link = { ud, bytes, count in
+            guard let ud, let bytes,
+                  let text = String(bytes: UnsafeRawBufferPointer(start: bytes, count: count),
+                                    encoding: .utf8),
+                  text.rangeOfCharacter(from: .controlCharacters.union(.whitespacesAndNewlines)) == nil,
+                  let parts = URLComponents(string: text),
+                  let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let host = parts.host, !host.isEmpty, let url = parts.url else { return }
+            let box = Unmanaged<CallbackBox>.fromOpaque(ud).takeUnretainedValue()
+            let open = box.openWebLink
+            // libghostty may hold its renderer lock while emitting this action.
+            DispatchQueue.main.async { open?(url) }
         }
 
         cbs.clipboard_read = { ud, request in
@@ -695,6 +712,14 @@ public final class TerminalSurface {
     /// 鼠标按键枚举（对齐 `ghostty_input_mouse_button_e`）。
     public enum MouseButton: Int32 {
         case unknown = 0, left = 1, right = 2, middle = 3
+        case four = 4, five = 5, six = 6, seven = 7, eight = 8
+        case nine = 9, ten = 10, eleven = 11
+
+        init(appKitButtonNumber: Int) {
+            self = (2...10).contains(appKitButtonNumber)
+                ? Self(rawValue: Int32(appKitButtonNumber + 1)) ?? .unknown
+                : .unknown
+        }
     }
 
     /// 鼠标按键状态（对齐 `ghostty_input_mouse_state_e`）。
