@@ -23,6 +23,9 @@ SPEC.loader.exec_module(CHECK)
 ANDROID_SPEC = importlib.util.spec_from_file_location('android_release_assets', ROOT / 'scripts/check-android-release-assets.py')
 ANDROID = importlib.util.module_from_spec(ANDROID_SPEC)
 ANDROID_SPEC.loader.exec_module(ANDROID)
+PLUGIN_SPEC = importlib.util.spec_from_file_location('official_plugins', ROOT / 'scripts/prepare-official-plugin-release.py')
+PLUGINS = importlib.util.module_from_spec(PLUGIN_SPEC)
+PLUGIN_SPEC.loader.exec_module(PLUGINS)
 FORMAL_MACOS = {'Ghosterm-macos-arm64-release.dmg', 'Ghosterm-macos-arm64-release.zip',
                 'SHA256SUMS', 'BUILD-INFO.txt', 'version.json', 'appcast.xml'}
 FORMAL_ANDROID = {ANDROID.FORMAL_APK, 'android-SHA256SUMS', 'android-build-info.json'}
@@ -73,7 +76,9 @@ def verify_update_signatures(folder, archive, archive_signature, public_key):
 def verify_formal_macos(folder, assets, version, commit, base, expected_key=None, aapt=None,
                         build_tools=None, certificate_sha256=None):
     inventory = CHECK.inventory(assets)
-    if set(inventory) not in (FORMAL_MACOS, FORMAL_MACOS | FORMAL_ANDROID):
+    plugin_assets = PLUGINS.ASSET_NAMES if PLUGINS.ASSET_NAMES & inventory.keys() else set()
+    platform_assets = set(inventory) - plugin_assets
+    if platform_assets not in (FORMAL_MACOS, FORMAL_MACOS | FORMAL_ANDROID) or not plugin_assets <= inventory.keys():
         raise ValueError('unexpected formal release asset inventory')
     for name, asset in inventory.items():
         path = folder / name
@@ -87,6 +92,12 @@ def verify_formal_macos(folder, assets, version, commit, base, expected_key=None
     verify_macos_update(folder, inventory, manifest, 'release', base, expected_key)
     if FORMAL_ANDROID <= inventory.keys():
         ANDROID.verify(folder, commit, version, aapt, build_tools, certificate_sha256)
+    if plugin_assets:
+        repository = base.removeprefix('https://github.com/').split('/releases/download/', 1)[0]
+        project_tmp = ROOT / 'tmp'
+        project_tmp.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='plugin-audit-', dir=project_tmp) as scratch:
+            PLUGINS.verify(folder, repository, 'v' + version, Path(scratch))
 
 
 def verify_macos_update(folder, inventory, manifest, channel, base, expected_key):
@@ -203,7 +214,7 @@ def main():
             parser.error('local verification requires macOS, a trusted update key and a full commit')
         folder = args.asset_directory.resolve(strict=True)
         if formal:
-            assets = local_assets(folder, FORMAL_MACOS | FORMAL_ANDROID)
+            assets = local_assets(folder, FORMAL_MACOS | FORMAL_ANDROID | PLUGINS.ASSET_NAMES)
             inventory = CHECK.inventory(assets)
             if (args.aapt or args.android_build_tools) and not FORMAL_ANDROID <= inventory.keys():
                 raise ValueError('Android Build Tools verification requires all formal Android assets')
@@ -249,6 +260,8 @@ def main():
     names = CHECK.FILES[args.platform]
     if formal:
         names = FORMAL_MACOS | FORMAL_ANDROID
+        if PLUGINS.ASSET_NAMES & inventory.keys():
+            names |= PLUGINS.ASSET_NAMES
     if not names <= inventory.keys():
         raise ValueError('missing published assets: ' + ', '.join(sorted(names - inventory.keys())))
     if formal and inventory.keys() != names:

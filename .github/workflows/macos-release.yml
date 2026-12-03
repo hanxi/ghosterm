@@ -9,6 +9,7 @@ on:
     paths:
       - "apple/**"
       - "terminal/**"
+      - "plugins/official/**"
       - "core/**"
       - "assets/icons/**"
       - "scripts/**"
@@ -172,6 +173,43 @@ jobs:
           test -x "$tools/aapt" && test -x "$tools/apksigner" && test -x "$tools/zipalign"
           "$tools/apksigner" version
 
+      - name: 构建并验证官方插件发布资产
+        if: vars.MACOS_PLUGIN_LUA == 'true' || vars.ANDROID_PLUGIN_LUA == 'true'
+        env:
+          FORMAL_RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          GHOSTERM_PLUGIN_PUBLISHER_SIGNING_KEY: ${{ secrets.GHOSTERM_PLUGIN_PUBLISHER_SIGNING_KEY }}
+          MACOS_PLUGIN_CHANNEL: ${{ vars.MACOS_PLUGIN_CHANNEL }}
+          MACOS_PLUGIN_CHANNEL_ROOT: ${{ vars.MACOS_PLUGIN_CHANNEL_ROOT }}
+          MACOS_PLUGIN_CHANNEL_URL: ${{ vars.MACOS_PLUGIN_CHANNEL_URL }}
+          ANDROID_PLUGIN_CHANNEL: ${{ vars.ANDROID_PLUGIN_CHANNEL }}
+          ANDROID_PLUGIN_CHANNEL_ROOT: ${{ vars.ANDROID_PLUGIN_CHANNEL_ROOT }}
+          ANDROID_PLUGIN_CHANNEL_URL: ${{ vars.ANDROID_PLUGIN_CHANNEL_URL }}
+          MACOS_PLUGIN_LUA: ${{ vars.MACOS_PLUGIN_LUA }}
+          ANDROID_PLUGIN_LUA: ${{ vars.ANDROID_PLUGIN_LUA }}
+        run: |
+          set -euo pipefail
+          mkdir -p tmp
+          work="$(mktemp -d "$PWD/tmp/formal-plugin-policy-XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          policy="$work/policy.json"
+          additional=()
+          if [[ "$MACOS_PLUGIN_LUA" == true ]]; then
+            bash scripts/check-plugin-channel-url.sh "$MACOS_PLUGIN_CHANNEL" \
+              "$MACOS_PLUGIN_CHANNEL_ROOT" "$MACOS_PLUGIN_CHANNEL_URL" --export-policy "$policy"
+          fi
+          if [[ "$ANDROID_PLUGIN_LUA" == true ]]; then
+            bash scripts/check-plugin-channel-url.sh "$ANDROID_PLUGIN_CHANNEL" \
+              "$ANDROID_PLUGIN_CHANNEL_ROOT" "$ANDROID_PLUGIN_CHANNEL_URL" --export-policy "$work/android-policy.json"
+            if [[ -f "$policy" ]]; then
+              additional=(--also-policy "$work/android-policy.json")
+            else
+              mv "$work/android-policy.json" "$policy"
+            fi
+          fi
+          python3 -B scripts/prepare-official-plugin-release.py --repository "$GH_REPO" \
+            --tag "v${FORMAL_RELEASE_VERSION}" --policy "$policy" --out "$work/assets" "${additional[@]}"
+          mv "$work/assets/"* dist/
+
       # BUILD-INFO.txt 里带着真实签名模式与最低系统版本，原样进正文，
       # 不额外润色（铁律 #6：不许把没做的事写成做了）。
       - name: 建草稿 Release
@@ -204,7 +242,8 @@ jobs:
           if version != os.environ['FORMAL_RELEASE_VERSION']:
               raise SystemExit('version.json 版本号与正式发行预检不一致')
           dist = Path('dist')
-          dmgs, zips = list(dist.glob('*.dmg')), list(dist.glob('*.zip'))
+          dmgs = list(dist.glob('*.dmg'))
+          zips = list(dist.glob('Ghosterm-macos-*.zip'))
           if len(dmgs) != 1 or len(zips) != 1:
               raise SystemExit('正式发布需要唯一的 DMG 和 ZIP')
           expected = {dmgs[0].name, zips[0].name, 'BUILD-INFO.txt'}
@@ -247,8 +286,11 @@ jobs:
             --android-build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --android-certificate-sha256 "$ANDROID_RELEASE_CERT_SHA256"
           NOTES="$(cat dist/BUILD-INFO.txt)"
-          ASSETS=(dist/*.dmg dist/*.zip dist/SHA256SUMS dist/BUILD-INFO.txt dist/version.json dist/appcast.xml)
+          ASSETS=(dist/*.dmg dist/Ghosterm-macos-arm64-release.zip dist/SHA256SUMS dist/BUILD-INFO.txt dist/version.json dist/appcast.xml)
           ASSETS+=(dist/Ghosterm-android-arm64-release.apk dist/android-SHA256SUMS dist/android-build-info.json)
+          if [[ "$MACOS_PLUGIN_LUA" == true || "$ANDROID_PLUGIN_LUA" == true ]]; then
+            ASSETS+=(dist/plugin-index.json dist/{preview,table}-{plugin.zip,release.json,release.sig})
+          fi
           mkdir -p tmp
           VERIFIED="$(mktemp -d "$PWD/tmp/formal-release-XXXXXX")"
           trap 'rm -rf -- "$VERIFIED"' EXIT

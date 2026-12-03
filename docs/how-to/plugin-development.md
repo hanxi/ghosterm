@@ -44,6 +44,12 @@ python3 scripts/gterm-plugin pack tmp/hello-plugin/main.lua --out tmp/hello.zip
 
 每次构建使用新的输出路径。同一份源码重复打包会生成相同的 ZIP。可用 `files` 声明额外文件，命令的 `argsSchema` 引用包内 JSON Schema。示例见 [Preview 插件](../../plugins/official/preview/main.lua)。
 
+## 发布精选插件
+
+正式发行启用任一平台的 Lua 运行时后，草稿工作流会为 Preview 和 Table 附上 `plugin-index.json`、ZIP、发布描述和签名，逐个下载核对上传后的字节。公开正式 Release 后，应用中的精选插件入口可读取这些附件。
+
+在 GitHub Actions 配置 `GHOSTERM_PLUGIN_PUBLISHER_SIGNING_KEY`，值为插件发布者的 Ed25519 PEM 私钥。启用 Lua 的平台须配置对应的 `MACOS_PLUGIN_CHANNEL{,_ROOT,_URL}` 或 `ANDROID_PLUGIN_CHANNEL{,_ROOT,_URL}` 变量。每个平台的根签名策略须允许该发布者签发 `org.ghosterm.preview` 和 `org.ghosterm.table`，并采用同一渠道名。渠道根密钥、插件发布者密钥和应用更新密钥分别配置。
+
 ## 本地运行
 
 先构建带 Lua 的 Core 和 testkit。将 `GHOSTERM_LUA_ARCHIVE` 设为本机 Lua 5.5.1 源码归档的绝对路径。CMake 会验证归档摘要。

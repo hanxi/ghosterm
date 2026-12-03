@@ -1,5 +1,5 @@
+import CryptoKit
 import Foundation
-import GhostermCore
 
 public struct PluginGitHubClient: Sendable {
     enum Failure: Error, LocalizedError, Equatable {
@@ -62,8 +62,16 @@ public struct PluginGitHubClient: Sendable {
         }
         let index = try JSONDecoder().decode(PluginIndex.self, from: raw)
         try index.validate(for: source)
-        guard let key = Data(base64Encoded: index.publisherPublicKey), let signature = Data(base64Encoded: index.signature),
-              let statement = Self.signedStatement(index, source: source), ReleaseSignature.verify(publicKey: key, signature: signature, descriptor: statement) == 0 else {
+        guard let keyBytes = Data(base64Encoded: index.publisherPublicKey),
+              PluginReleaseCatalog.sha(keyBytes) == index.publisherFingerprint,
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyBytes),
+              let signature = Data(base64Encoded: index.signature), signature.count == 64,
+              let statement = Self.signedStatement(index), statement.count <= 65536 else {
+            throw PluginGitHubSource.Failure.invalidAddress
+        }
+        var message = Data("GHOSTERM-PLUGIN-RELEASE-V1\0".utf8)
+        message.append(statement)
+        guard key.isValidSignature(signature, for: message) else {
             throw PluginGitHubSource.Failure.invalidAddress
         }
         return index
@@ -71,10 +79,11 @@ public struct PluginGitHubClient: Sendable {
 }
 
 private extension PluginGitHubClient {
-    static func signedStatement(_ index: PluginIndex, source: PluginGitHubSource) -> Data? {
-        var value = index
-        value = PluginIndex(schemaVersion: index.schemaVersion, repository: index.repository, releaseTag: index.releaseTag, publisher: index.publisher, publisherFingerprint: index.publisherFingerprint, publisherPublicKey: index.publisherPublicKey, plugins: index.plugins, signatureDomain: index.signatureDomain, signature: "")
-        return try? JSONEncoder().encode(value)
+    static func signedStatement(_ index: PluginIndex) -> Data? {
+        let value = PluginIndex(schemaVersion: index.schemaVersion, repository: index.repository, releaseTag: index.releaseTag, publisher: index.publisher, publisherFingerprint: index.publisherFingerprint, publisherPublicKey: index.publisherPublicKey, plugins: index.plugins, signatureDomain: index.signatureDomain, signature: "")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try? encoder.encode(value)
     }
 }
 

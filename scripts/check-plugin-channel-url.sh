@@ -4,9 +4,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "$#" -lt 3 ] || [ "$#" -gt 5 ] ||
-  { [ "$#" -eq 4 ] && [ "$4" = --compare-directory ]; } ||
-  { [ "$#" -eq 5 ] && [ "$4" != --compare-directory ]; }; then
-  echo "Usage: $0 CHANNEL ROOT_KEY HTTPS_DIRECTORY [STATE_FILE | --compare-directory DIRECTORY]" >&2
+  { [ "$#" -eq 4 ] && { [ "$4" = --compare-directory ] || [ "$4" = --export-policy ]; }; } ||
+  { [ "$#" -eq 5 ] && [ "$4" != --compare-directory ] && [ "$4" != --export-policy ]; }; then
+  echo "Usage: $0 CHANNEL ROOT_KEY HTTPS_DIRECTORY [STATE_FILE | --compare-directory DIRECTORY | --export-policy FILE]" >&2
   exit 2
 fi
 CHANNEL="$1"
@@ -15,7 +15,9 @@ DIRECTORY="$3"
 STATE_ARGS=()
 if [ "$#" -eq 4 ]; then STATE_ARGS=(--record-state "$4"); fi
 COMPARE_DIRECTORY=""
-if [ "$#" -eq 5 ]; then COMPARE_DIRECTORY="${5:?expected comparison directory}"; fi
+if [ "$#" -eq 5 ] && [ "$4" = --compare-directory ]; then
+  COMPARE_DIRECTORY="${5:?expected comparison directory}"
+fi
 
 GHOSTERM_PLUGIN_CHANNEL="$CHANNEL" GHOSTERM_PLUGIN_CHANNEL_ROOT="$ROOT_KEY" \
   GHOSTERM_PLUGIN_CHANNEL_URL="$DIRECTORY" \
@@ -67,3 +69,6 @@ python3 -B "$ROOT/scripts/gterm-plugin" release verify-policy \
   --channel "$CHANNEL" --channel-root "$ROOT_KEY" \
   --statement "$WORK/channel-policy.json" --signature "$WORK/channel-policy.sig" \
   --policy "$WORK/policy.json" ${STATE_ARGS[@]+"${STATE_ARGS[@]}"}
+if [ "$#" -eq 5 ] && [ "$4" = --export-policy ]; then
+  (set -C; cat "$WORK/policy.json" > "${5:?expected policy output path}")
+fi
