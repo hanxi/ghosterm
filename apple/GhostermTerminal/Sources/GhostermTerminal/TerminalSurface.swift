@@ -294,8 +294,10 @@ private final class SurfaceAnchorView: NSView {
 public final class TerminalSurface {
     /// 终端编码后的用户输入，调用方应写进自己的 transport。
     public var onInput: ((Data) -> Void)?
-    /// 网格尺寸变化（列 / 行），调用方应转成 transport 的 resize。
-    public var onResize: ((UInt16, UInt16) -> Void)?
+    public typealias GridGeometry = (cols: UInt16, rows: UInt16, pixelWidth: UInt32, pixelHeight: UInt32)
+
+    /// 网格尺寸变化（列 / 行 / 像素宽高），由 termio 线程回调。
+    public var onResize: ((GridGeometry) -> Void)?
     /// 终端标题变化（OSC 0/2）。
     public var onTitle: ((String) -> Void)?
     /// 程序状态报告（OSC 7501）。与 onInput 同一线程（libghostty 的 termio
@@ -319,7 +321,7 @@ public final class TerminalSurface {
     /// 回调里引用的 C 结构必须存活到 surface 释放为止。
     private final class CallbackBox {
         var onInput: ((Data) -> Void)?
-        var onResize: ((UInt16, UInt16) -> Void)?
+        var onResize: ((GridGeometry) -> Void)?
         var onTitle: ((String) -> Void)?
         var onProgramStatus: ((ProgramStatusReport) -> Void)?
         var onSemanticPrompt: ((SemanticPromptEvent) -> Void)?
@@ -356,10 +358,10 @@ public final class TerminalSurface {
             let box = Unmanaged<CallbackBox>.fromOpaque(ud).takeUnretainedValue()
             box.onInput?(Data(bytes: data, count: len))
         }
-        cbs.resize = { ud, cols, rows in
+        cbs.resize = { ud, cols, rows, width, height in
             guard let ud = ud else { return }
             let box = Unmanaged<CallbackBox>.fromOpaque(ud).takeUnretainedValue()
-            box.onResize?(cols, rows)
+            box.onResize?((cols, rows, width, height))
         }
         cbs.title = { ud, title in
             guard let ud = ud, let title = title else { return }
@@ -426,7 +428,7 @@ public final class TerminalSurface {
         self.raw = s
         // C 侧回调经 box 转发，故这里只设 box 上的闭包。
         self.box.onInput = { [weak self] d in self?.onInput?(d) }
-        self.box.onResize = { [weak self] c, r in self?.onResize?(c, r) }
+        self.box.onResize = { [weak self] geometry in self?.onResize?(geometry) }
         self.box.onTitle = { [weak self] t in self?.onTitle?(t) }
         self.box.onProgramStatus = { [weak self] r in self?.onProgramStatus?(r) }
         self.box.onSemanticPrompt = { [weak self] e in self?.onSemanticPrompt?(e) }
@@ -593,9 +595,17 @@ public final class TerminalSurface {
 
     /// 当前网格尺寸（列 × 行）。
     public var gridSize: (cols: UInt16, rows: UInt16) {
-        var c: UInt16 = 0, r: UInt16 = 0
-        gt_ghostty_surface_grid_size(raw, &c, &r)
-        return (c, r)
+        var cols: UInt16 = 0, rows: UInt16 = 0
+        gt_ghostty_surface_grid_size(raw, &cols, &rows, nil, nil)
+        return (cols, rows)
+    }
+
+    /// 网格和字格像素面积的同一次快照，供主线程在绑定会话时读取。
+    public var gridGeometry: GridGeometry {
+        var cols: UInt16 = 0, rows: UInt16 = 0
+        var width: UInt32 = 0, height: UInt32 = 0
+        gt_ghostty_surface_grid_size(raw, &cols, &rows, &width, &height)
+        return (cols, rows, width, height)
     }
 
     /// 当前屏幕尺寸（像素）。

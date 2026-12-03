@@ -1,5 +1,5 @@
 diff --git a/include/ghostty.h b/include/ghostty.h
-index 9a12b9cad..9d7f8d8e8 100644
+index 9a12b9cad..f3cc07a0a 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
 @@ -518,6 +518,19 @@ typedef struct {
@@ -12,13 +12,13 @@ index 9a12b9cad..9d7f8d8e8 100644
 +  // session, socket, ...) and drives it through these callbacks:
 +  //   - host_write: user input encoded by the terminal, write it to your
 +  //     transport;
-+  //   - host_resize: the terminal grid changed size, forward it to your
++  //   - host_resize: columns, rows, grid pixel width and height. Forward to your
 +  //     transport and feed your output back in with
 +  //     ghostty_surface_process_output.
 +  // Both are required when `host` is true. See patches/libghostty/.
 +  bool host;
 +  void (*host_write)(void*, const uint8_t*, size_t);
-+  void (*host_resize)(void*, uint16_t, uint16_t);
++  void (*host_resize)(void*, uint16_t, uint16_t, uint32_t, uint32_t);
  } ghostty_surface_config_s;
  
  typedef struct {
@@ -112,7 +112,7 @@ index 568b74d83..2a064c878 100644
  
      self.renderer_state.mutex.lockUncancelable(global.io());
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index 3c6b2c1f6..3538bb03d 100644
+index 3c6b2c1f6..889a552e5 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
 @@ -16,6 +16,7 @@ const input = @import("../input.zig");
@@ -131,7 +131,7 @@ index 3c6b2c1f6..3538bb03d 100644
 +    /// plain optionals so the struct stays trivially initialized.
 +    host: bool = false,
 +    host_write: ?*const fn (?*anyopaque, [*]const u8, usize) callconv(.c) void = null,
-+    host_resize: ?*const fn (?*anyopaque, u16, u16) callconv(.c) void = null,
++    host_resize: ?*const fn (?*anyopaque, u16, u16, u32, u32) callconv(.c) void = null,
 +
      /// The current title of the surface. The embedded apprt saves this so
      /// that getTitle works without the implementer needing to save it.
@@ -153,7 +153,7 @@ index 3c6b2c1f6..3538bb03d 100644
 +
 +        /// Called when the terminal grid changed size; the embedder must
 +        /// forward this to its transport. Required when `host` is true.
-+        host_resize: ?*const fn (?*anyopaque, u16, u16) callconv(.c) void = null,
++        host_resize: ?*const fn (?*anyopaque, u16, u16, u32, u32) callconv(.c) void = null,
      };
  
      pub fn init(self: *Surface, app: *App, opts: Options) !void {
@@ -217,10 +217,10 @@ index b16885109..e2860fe2a 100644
  pub const Thread = @import("termio/Thread.zig");
 diff --git a/src/termio/Host.zig b/src/termio/Host.zig
 new file mode 100644
-index 000000000..9fab3ce14
+index 000000000..30997253f
 --- /dev/null
 +++ b/src/termio/Host.zig
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,177 @@
 +//! Host IO backend: the embedder owns the byte stream (SSH session, local
 +//! shell over a socket, ...) and libghostty only does terminal emulation +
 +//! rendering.
@@ -262,8 +262,9 @@ index 000000000..9fab3ce14
 +    write: *const fn (?*anyopaque, [*]const u8, usize) callconv(.c) void,
 +
 +    /// The terminal grid changed size; the embedder must forward this to its
-+    /// transport (SSH window-change / pty resize).
-+    resize: *const fn (?*anyopaque, u16, u16) callconv(.c) void,
++    /// transport (SSH window-change / pty resize). Pixel dimensions cover
++    /// the grid itself, excluding padding and partial cells.
++    resize: *const fn (?*anyopaque, u16, u16, u32, u32) callconv(.c) void,
 +};
 +
 +callbacks: Callbacks,
@@ -322,14 +323,15 @@ index 000000000..9fab3ce14
 +pub fn resize(
 +    self: *Host,
 +    grid_size: renderer.GridSize,
-+    screen_size: renderer.ScreenSize,
++    cell_size: renderer.CellSize,
 +) !void {
-+    _ = screen_size;
 +    log.debug("host resize cols={} rows={}", .{ grid_size.columns, grid_size.rows });
 +    self.callbacks.resize(
 +        self.callbacks.userdata,
 +        @intCast(grid_size.columns),
 +        @intCast(grid_size.rows),
++        @as(u32, grid_size.columns) * cell_size.width,
++        @as(u32, grid_size.rows) * cell_size.height,
 +    );
 +}
 +
@@ -397,8 +399,21 @@ index 000000000..9fab3ce14
 +    };
 +}
 \ No newline at end of file
+diff --git a/src/termio/Termio.zig b/src/termio/Termio.zig
+index 824c16c47..65327fabb 100644
+--- a/src/termio/Termio.zig
++++ b/src/termio/Termio.zig
+@@ -522,7 +522,7 @@ pub fn resize(
+     const grid_size = size.grid();
+
+     // Update the size of our pty.
+-    try self.backend.resize(grid_size, size.terminal());
++    try self.backend.resize(size);
+
+     // Enter the critical area that we want to keep small
+     {
 diff --git a/src/termio/backend.zig b/src/termio/backend.zig
-index c29009acb..196293049 100644
+index c29009acb..f1ae303fc 100644
 --- a/src/termio/backend.zig
 +++ b/src/termio/backend.zig
 @@ -11,28 +11,34 @@ const ProcessInfo = @import("../pty.zig").ProcessInfo;
@@ -452,7 +467,7 @@ index c29009acb..196293049 100644
          }
      }
  
-@@ -60,6 +68,7 @@ pub const Backend = union(Kind) {
+@@ -60,16 +68,17 @@ pub const Backend = union(Kind) {
      ) !void {
          switch (self.*) {
              .exec => |*exec| try exec.focusGained(td, focused),
@@ -460,15 +475,20 @@ index c29009acb..196293049 100644
          }
      }
  
-@@ -70,6 +79,7 @@ pub const Backend = union(Kind) {
+     pub fn resize(
+         self: *Backend,
+-        grid_size: renderer.GridSize,
+-        screen_size: renderer.ScreenSize,
++        size: renderer.Size,
      ) !void {
          switch (self.*) {
-             .exec => |*exec| try exec.resize(grid_size, screen_size),
-+            .host => |*host| try host.resize(grid_size, screen_size),
+-            .exec => |*exec| try exec.resize(grid_size, screen_size),
++            .exec => |*exec| try exec.resize(size.grid(), size.terminal()),
++            .host => |*host| try host.resize(size.grid(), size.cell),
          }
      }
  
-@@ -82,6 +92,7 @@ pub const Backend = union(Kind) {
+@@ -82,6 +91,7 @@ pub const Backend = union(Kind) {
      ) !void {
          switch (self.*) {
              .exec => |*exec| try exec.queueWrite(alloc, td, data, linefeed),
@@ -476,7 +496,7 @@ index c29009acb..196293049 100644
          }
      }
  
-@@ -99,6 +110,12 @@ pub const Backend = union(Kind) {
+@@ -99,6 +109,12 @@ pub const Backend = union(Kind) {
                  exit_code,
                  runtime_ms,
              ),
@@ -489,7 +509,7 @@ index c29009acb..196293049 100644
          }
      }
  
-@@ -108,6 +125,7 @@ pub const Backend = union(Kind) {
+@@ -108,6 +124,7 @@ pub const Backend = union(Kind) {
      pub fn getProcessInfo(self: *Backend, comptime info: ProcessInfo) ?ProcessInfo.Type(info) {
          return switch (self.*) {
              .exec => |*exec| exec.getProcessInfo(info),
@@ -497,7 +517,7 @@ index c29009acb..196293049 100644
          };
      }
  };
-@@ -115,10 +133,12 @@ pub const Backend = union(Kind) {
+@@ -115,10 +132,12 @@ pub const Backend = union(Kind) {
  /// Termio thread data. See termio.ThreadData for docs.
  pub const ThreadData = union(Kind) {
      exec: termio.Exec.ThreadData,

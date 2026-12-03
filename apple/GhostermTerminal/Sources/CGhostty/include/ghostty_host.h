@@ -28,7 +28,7 @@ typedef struct gt_ghostty_surface gt_ghostty_surface_t;
 /*
  * 宿主回调。全部由 libghostty 内部线程调用：
  *   write   —— 终端编码后的用户输入，调用方负责写进自己的 transport；
- *   resize  —— 网格尺寸变化（列/行），调用方应转成 SSH window-change 或 pty resize；
+ *   resize  —— 网格尺寸变化（列/行/像素宽高），调用方应转成 SSH window-change 或 pty resize；
  *   title   —— 终端标题变化（OSC 0/2）；可为 NULL；
  *   program_status —— 程序状态报告（OSC 7501）；可为 NULL；
  *   semantic_prompt —— shell 集成事件（OSC 133）；可为 NULL；
@@ -45,7 +45,7 @@ typedef struct gt_ghostty_surface gt_ghostty_surface_t;
 typedef struct {
     void *userdata;
     void (*write)(void *ud, const uint8_t *data, size_t len);
-    void (*resize)(void *ud, uint16_t cols, uint16_t rows);
+    void (*resize)(void *ud, uint16_t cols, uint16_t rows, uint32_t px_w, uint32_t px_h);
     void (*title)(void *ud, const char *title);
     void (*program_status)(void *ud, const ghostty_program_status_s *report);
     /* OSC 133：与 program_status 同线程纪律，事件只在回调期间有效。 */
@@ -145,8 +145,9 @@ void gt_ghostty_surface_set_content_scale(gt_ghostty_surface_t *s, double scale)
 /* 强制重绘。主线程。 */
 void gt_ghostty_surface_draw(gt_ghostty_surface_t *s);
 
-/* 网格尺寸（列 × 行）；任一指针可为 NULL。 */
-void gt_ghostty_surface_grid_size(gt_ghostty_surface_t *s, uint16_t *cols, uint16_t *rows);
+/* 网格尺寸（列、行、网格像素宽高）；任一指针可为 NULL。主线程。 */
+void gt_ghostty_surface_grid_size(
+    gt_ghostty_surface_t *s, uint16_t *cols, uint16_t *rows, uint32_t *px_w, uint32_t *px_h);
 
 /* 屏幕尺寸（像素）；任一指针可为 NULL。 */
 void gt_ghostty_surface_pixel_size(gt_ghostty_surface_t *s, uint32_t *width, uint32_t *height);

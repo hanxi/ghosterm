@@ -34,8 +34,12 @@ C 面新增：
 |---|---|
 | `ghostty_surface_config_s.host` | 该 surface 不起子进程/pty |
 | `ghostty_surface_config_s.host_write` | 终端编码后的用户输入 → 嵌入者 transport |
-| `ghostty_surface_config_s.host_resize` | 网格尺寸变化 → 嵌入者 transport |
+| `ghostty_surface_config_s.host_resize` | 同一次 resize 的列、行、网格像素宽高 → 嵌入者 transport |
 | `ghostty_surface_process_output()` | 嵌入者把 transport 读到的字节喂进网格 |
+
+Issue #2 中，只有列行的 SSH window-change 让远端 PTY 的像素尺寸保持为零。
+Host 后端从同一份 termio 尺寸快照计算列 × 字格宽、行 × 字格高，
+避免把终端留白计入 PTY，也避免跨线程重新读取另一帧的字格尺寸。
 
 线程纪律与 `Exec` 完全同构，没有引入新锁：
 

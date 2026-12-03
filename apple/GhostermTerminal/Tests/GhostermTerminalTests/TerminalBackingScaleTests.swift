@@ -32,9 +32,9 @@ import XCTest
         let initial = surface.gridSize
         let originalSize = host.bounds.size
         let lock = NSLock()
-        var reported: (UInt16, UInt16)?
-        surface.onResize = { cols, rows in
-            lock.lock(); reported = (cols, rows); lock.unlock()
+        var reported: TerminalSurface.GridGeometry?
+        surface.onResize = { size in
+            lock.lock(); reported = size; lock.unlock()
         }
 
         for scale: CGFloat in [1, 2, 1] {
@@ -71,14 +71,18 @@ import XCTest
                 XCTAssertEqual(Double(surface.gridSize.rows), Double(initial.rows) * Double(factor),
                                accuracy: Double(initial.rows) * 0.1)
                 let deadline = Date().addingTimeInterval(5)
-                var actual: (UInt16, UInt16)?
+                var actual: TerminalSurface.GridGeometry?
+                let grid = surface.gridGeometry
                 repeat {
                     lock.lock(); actual = reported; lock.unlock()
-                    if actual?.0 == surface.gridSize.cols && actual?.1 == surface.gridSize.rows { break }
+                    if actual?.cols == grid.cols && actual?.rows == grid.rows &&
+                        actual?.pixelWidth == grid.pixelWidth && actual?.pixelHeight == grid.pixelHeight { break }
                     RunLoop.main.run(until: Date().addingTimeInterval(0.02))
                 } while Date() < deadline
-                XCTAssertEqual(actual?.0, surface.gridSize.cols)
-                XCTAssertEqual(actual?.1, surface.gridSize.rows)
+                XCTAssertEqual(actual?.cols, grid.cols)
+                XCTAssertEqual(actual?.rows, grid.rows)
+                XCTAssertEqual(actual?.pixelWidth, grid.pixelWidth)
+                XCTAssertEqual(actual?.pixelHeight, grid.pixelHeight)
             }
         }
     }

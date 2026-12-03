@@ -234,10 +234,10 @@ static void host_write(void *ud, const unsigned char *data, size_t len) {
     }
 }
 
-static void host_resize(void *ud, uint16_t cols, uint16_t rows) {
+static void host_resize(void *ud, uint16_t cols, uint16_t rows, uint32_t px_w, uint32_t px_h) {
     gt_ghostty_surface_t *s = ud;
     if (s && s->cbs.resize) {
-        s->cbs.resize(s->cbs.userdata, cols, rows);
+        s->cbs.resize(s->cbs.userdata, cols, rows, px_w, px_h);
     }
 }
 
@@ -810,7 +810,8 @@ void gt_ghostty_surface_draw(gt_ghostty_surface_t *s) {
     ghostty_surface_draw(s->surface);
 }
 
-void gt_ghostty_surface_grid_size(gt_ghostty_surface_t *s, uint16_t *cols, uint16_t *rows) {
+void gt_ghostty_surface_grid_size(
+    gt_ghostty_surface_t *s, uint16_t *cols, uint16_t *rows, uint32_t *px_w, uint32_t *px_h) {
     if (!s || !s->surface) {
         return;
     }
@@ -820,6 +821,12 @@ void gt_ghostty_surface_grid_size(gt_ghostty_surface_t *s, uint16_t *cols, uint1
     }
     if (rows) {
         *rows = sz.rows;
+    }
+    if (px_w) {
+        *px_w = (uint32_t)sz.columns * sz.cell_width_px;
+    }
+    if (px_h) {
+        *px_h = (uint32_t)sz.rows * sz.cell_height_px;
     }
 }
 

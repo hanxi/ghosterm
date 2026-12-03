@@ -79,7 +79,7 @@ public final class SessionController {
     /// 做法：回调只把操作压进待办队列，由会话线程在下一次读循环里排空执行。
     private enum Pending {
         case write([UInt8])
-        case resize(cols: UInt16, rows: UInt16)
+        case resize(TerminalSurface.GridGeometry)
     }
     private let pendingLock = NSLock()
     private var pending: [Pending] = []
@@ -101,8 +101,9 @@ public final class SessionController {
             switch op {
             case .write(let bytes):
                 try transport.write(bytes)
-            case .resize(let cols, let rows):
-                try transport.resize(cols: cols, rows: rows)
+            case .resize(let size):
+                try transport.resize(cols: size.cols, rows: size.rows,
+                                     pixelWidth: size.pixelWidth, pixelHeight: size.pixelHeight)
             }
         }
     }
@@ -165,8 +166,14 @@ public final class SessionController {
         surface.onInput = { [weak self] data in
             self?.enqueue(.write([UInt8](data)))
         }
-        surface.onResize = { [weak self] cols, rows in
-            self?.enqueue(.resize(cols: cols, rows: rows))
+        // The surface can already have a grid before the transport is attached.
+        // Queue its geometry before accepting later termio resize notifications.
+        let size = surface.gridGeometry
+        if size.cols > 0, size.rows > 0, size.pixelWidth > 0, size.pixelHeight > 0 {
+            enqueue(.resize(size))
+        }
+        surface.onResize = { [weak self] size in
+            self?.enqueue(.resize(size))
         }
     }
 

@@ -164,19 +164,23 @@ final class TerminalSurfaceTests: XCTestCase {
         let (app, surface) = try makeSurface()
         defer { _ = app }
 
-        var got: (UInt16, UInt16)?
+        var got: TerminalSurface.GridGeometry?
         let done = expectation(description: "onResize 被调用")
-        surface.onResize = { cols, rows in
-            if got == nil { got = (cols, rows); done.fulfill() }
+        surface.onResize = { size in
+            if got == nil { got = size; done.fulfill() }
         }
 
         surface.setSize(width: 1000, height: 700)
         wait(for: [done], timeout: 5)
 
         guard let got = got else { return XCTFail("resize 未回调") }
-        XCTAssertEqual(got.0, surface.gridSize.cols, "回调的列数应与网格一致")
-        XCTAssertEqual(got.1, surface.gridSize.rows, "回调的行数应与网格一致")
-        XCTAssertGreaterThan(got.0, 0)
+        XCTAssertEqual(got.cols, surface.gridSize.cols, "回调的列数应与网格一致")
+        XCTAssertEqual(got.rows, surface.gridSize.rows, "回调的行数应与网格一致")
+        XCTAssertGreaterThan(got.cols, 0)
+        XCTAssertGreaterThan(got.pixelWidth, 0)
+        XCTAssertGreaterThan(got.pixelHeight, 0)
+        XCTAssertEqual(got.pixelWidth, surface.gridGeometry.pixelWidth)
+        XCTAssertEqual(got.pixelHeight, surface.gridGeometry.pixelHeight)
     }
 
 

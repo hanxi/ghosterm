@@ -120,25 +120,48 @@ final class SessionSmokeTests: XCTestCase {
         XCTAssertTrue(waitForGrid(surface, contains: "SSH_GRID_42"),
                       "远端回显应进 libghostty 网格（得到: \(surface.readText() ?? "")）")
 
-        // resize 方向：surface → transport（SSH window-change）→ 远端 stty。
-        // 用一条**带唯一标记**的命令同时回读网格与新尺寸，避免与上一条命令的
-        // 旧输出混淆。resize 通知是**异步且合并**的（libghostty 侧 25ms 合并
-        // \+ SSH window-change 异步到达），所以一次 stty 可能读到旧尺寸；这里
-        // **只做一次**尺寸变更，然后反复用带标记的命令去读，直到某次读到与
-        // 网格一致的尺寸。
-        // 用**温和**的尺寸变化（约 1.5 倍）：libghostty 会按像素尺寸重建网格，
-        // 极端放大（如 20 倍）会一次性申请上百万单元格，测试进程直接 OOM。
-        let px = surface.size
-        let before = surface.gridSize
-        surface.setSize(width: px.width * 3 / 2, height: px.height * 3 / 2)
-        Thread.sleep(forTimeInterval: 0.5)
-        let want = surface.gridSize
-        XCTAssertTrue(want != before, "改屏幕尺寸后网格应变化")
-
-        surface.sendCommandLine("echo RSZ_MARK $(stty size)")
-        XCTAssertTrue(waitForGrid(surface, contains: "RSZ_MARK \(want.rows) \(want.cols)",
-                                  timeout: 8),
-                      "resize 应传到远端（期望 RSZ_MARK \(want.rows) \(want.cols)，得到: \(surface.readText() ?? "")）")
+        // The SSH server reports the real PTY geometry, including the window-change pixels.
+        func checkPTYGeometry(_ marker: String) {
+            let expected = surface.gridGeometry
+            XCTAssertGreaterThan(expected.pixelWidth, 0)
+            XCTAssertGreaterThan(expected.pixelHeight, 0)
+            let probe = """
+            import fcntl, struct, sys, termios, time
+            expected = tuple(map(int, sys.argv[2:]))
+            deadline = time.monotonic() + 3
+            while True:
+                size = struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))
+                if size == expected or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.02)
+            print("PTY-%s:%d,%d,%d,%d" % (sys.argv[1], *size))
+            """
+            // One shell command keeps the marker in the output distinct from the input echo.
+            let code = probe.replacingOccurrences(of: "\n", with: "\\n")
+            surface.sendCommandLine(
+                "python3 -c 'exec(\"" + code.replacingOccurrences(of: "\"", with: "\\\"") +
+                "\")' \(marker) \(expected.rows) \(expected.cols) \(expected.pixelWidth) \(expected.pixelHeight)"
+            )
+            let pattern = "PTY-\(marker):[0-9]+,[0-9]+,[0-9]+,[0-9]+"
+            let deadline = Date().addingTimeInterval(8)
+            var observed: String?
+            while observed == nil && Date() < deadline {
+                if let text = surface.readText(), let range = text.range(of: pattern, options: .regularExpression) {
+                    observed = String(text[range])
+                } else {
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
+            XCTAssertEqual(observed,
+                           "PTY-\(marker):\(expected.rows),\(expected.cols),\(expected.pixelWidth),\(expected.pixelHeight)")
+        }
+        checkPTYGeometry("initial")
+        let pixels = surface.size
+        let initial = surface.gridGeometry
+        surface.setSize(width: pixels.width * 3 / 2, height: pixels.height * 3 / 2)
+        XCTAssertNotEqual(surface.gridGeometry.pixelWidth, initial.pixelWidth)
+        XCTAssertNotEqual(surface.gridGeometry.pixelHeight, initial.pixelHeight)
+        checkPTYGeometry("resized")
         session.stop()
     }
 

@@ -1,5 +1,5 @@
 diff --git a/include/ghostty.h b/include/ghostty.h
-index 9d7f8d8e8..43b04f4bb 100644
+index f3cc07a0a..43b04f4bb 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
 @@ -505,6 +505,47 @@ typedef enum {
@@ -53,7 +53,7 @@ index 9d7f8d8e8..43b04f4bb 100644
 @@ -531,6 +572,11 @@ typedef struct {
    bool host;
    void (*host_write)(void*, const uint8_t*, size_t);
-   void (*host_resize)(void*, uint16_t, uint16_t);
+   void (*host_resize)(void*, uint16_t, uint16_t, uint32_t, uint32_t);
 +
 +  // Optional. Called with a program status report (OSC 7501). Setting it also
 +  // makes the terminal answer the support query (OSC 7501 ; ?). See
@@ -63,12 +63,12 @@ index 9d7f8d8e8..43b04f4bb 100644
  
  typedef struct {
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index 3538bb03d..c9f45ac6b 100644
+index 889a552e5..c9f45ac6b 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
 @@ -461,6 +461,12 @@ pub const Surface = struct {
      host_write: ?*const fn (?*anyopaque, [*]const u8, usize) callconv(.c) void = null,
-     host_resize: ?*const fn (?*anyopaque, u16, u16) callconv(.c) void = null,
+     host_resize: ?*const fn (?*anyopaque, u16, u16, u32, u32) callconv(.c) void = null,
  
 +    /// Optional. Called with a program status report (OSC 7501) when the
 +    /// running program says what it is doing. The report and its strings are
@@ -82,7 +82,7 @@ index 3538bb03d..c9f45ac6b 100644
 @@ -520,6 +526,11 @@ pub const Surface = struct {
          /// Called when the terminal grid changed size; the embedder must
          /// forward this to its transport. Required when `host` is true.
-         host_resize: ?*const fn (?*anyopaque, u16, u16) callconv(.c) void = null,
+         host_resize: ?*const fn (?*anyopaque, u16, u16, u32, u32) callconv(.c) void = null,
 +
 +        /// Optional. Called with a program status report (OSC 7501). Setting
 +        /// it also makes the terminal answer the support query. See
