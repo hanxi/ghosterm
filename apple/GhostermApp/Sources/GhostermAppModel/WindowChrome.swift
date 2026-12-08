@@ -8,6 +8,7 @@ import SwiftUI
 public enum WindowChrome {
     /// 导航行高度；红绿灯按此居中。侧边模式的终端列不预留这一行。
     public static let barHeight: CGFloat = 38
+    public static let controlsHeight: CGFloat = 30
 
     /// 把窗口收拾成「顶栏即标题栏」的样子。必须在窗口有内容、且已
     /// `makeKeyAndOrderFront` 之后调用一次（红绿灯的 superview 那时才存在）。

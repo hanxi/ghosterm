@@ -3,10 +3,55 @@
 import GhostermAppModel
 import SwiftUI
 
-/// 窗格外观的两项偏好打成一包，沿布局树往下传（避免每层各读一遍 AppStorage）。
+/// 窗格外观由窗口传入各 AppKit 宿主。
 struct PaneChromeOptions {
     var gap: Int = PaneGap.defaultValue
-    var showsTitleBar: Bool = PaneTitleBar.visibleDefault
+    var visibility: ChromeVisibility = .always
+    var material: InterfaceMaterial = .classic
+    var revealedPaneID: UUID?
+    var suppressHover = false
+    var showsTitleBar: Bool { visibility == .always }
+    var reservedHeaderHeight: CGFloat {
+        switch visibility {
+        case .always: return PaneTitleBar.height
+        case .hover: return 0
+        case .hidden: return ChromeHoverRegion.edgeDepth
+        }
+    }
+}
+
+struct PaneHeaderLayout<Title: View, HiddenHandle: View>: ViewModifier {
+    let opts: PaneChromeOptions
+    let paneID: UUID
+    let isVisible: Bool
+    var onDismiss: () -> Void = {}
+    @ViewBuilder var title: () -> Title
+    @ViewBuilder var hiddenHandle: () -> HiddenHandle
+    @State private var hovering = false
+
+    private var revealed: Bool { opts.revealedPaneID == paneID }
+    private var floating: Bool {
+        isVisible && !opts.showsTitleBar && (revealed || (hovering && !opts.suppressHover))
+    }
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            if opts.showsTitleBar { title() }
+            if opts.visibility == .hidden { hiddenHandle() }
+            content
+        }
+        .overlay(alignment: .top) {
+            if floating { title() }
+        }
+        .overlay(alignment: .top) {
+            if isVisible && !opts.showsTitleBar && !opts.suppressHover && (opts.visibility == .hover || floating) {
+                ChromeHoverRegion(isPresented: $hovering,
+                                  identifier: "pane-header-hover-\(paneID)",
+                                  height: floating ? PaneTitleBar.height : ChromeHoverRegion.edgeDepth)
+            }
+        }
+        .onChange(of: floating) { if !$0 { onDismiss() } }
+    }
 }
 
 /// 终端和文件窗格共用边界；贴边时只保留工作区的共享分隔线。
@@ -49,6 +94,7 @@ struct PaneTitleBarView: View {
     let isFocused: Bool
     let actions: PaneActionsView
     let isSplit: Bool
+    var material: InterfaceMaterial = .classic
     var dragProvider: (() -> NSItemProvider)? = nil
 
     var body: some View {
@@ -80,7 +126,7 @@ struct PaneTitleBarView: View {
         .padding(.leading, DS.Padding.s)
         .padding(.trailing, DS.Padding.xs)
         .frame(height: PaneTitleBar.height)
-        .modifier(ChromeSurface(palette: palette))
+        .modifier(ChromeSurface(palette: palette, material: material))
         .contextMenu { PaneContextMenu(actions: actions) }
     }
 

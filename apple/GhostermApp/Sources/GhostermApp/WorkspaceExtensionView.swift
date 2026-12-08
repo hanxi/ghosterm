@@ -18,15 +18,17 @@ struct WorkspaceExtensionView: View {
     var body: some View {
         PaneCard(gap: opts.gap, isFocused: isFocused, isSplit: tab.isSplit,
                  palette: ChromePalette(model: model)) {
-            VStack(spacing: 0) {
-                if opts.showsTitleBar { title }
-                else { WorkspaceHiddenHandle(tab: tab, paneID: instance.id).contextMenu { PaneContextMenu(actions: actions) } }
-                ScrollView {
-                    ExtensionRunView(model: instance).padding(DS.Padding.m)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .textBackgroundColor))
+            ScrollView {
+                ExtensionRunView(model: instance).padding(DS.Padding.m)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .textBackgroundColor))
+            .modifier(PaneHeaderLayout(opts: opts, paneID: instance.id, isVisible: isVisible) {
+                title
+            } hiddenHandle: {
+                WorkspaceHiddenHandle(tab: tab, paneID: instance.id)
+                    .contextMenu { PaneContextMenu(actions: actions) }
+            })
         }
         .accessibilityIdentifier("workspace-extension-\(instance.id)")
     }
@@ -47,7 +49,7 @@ struct WorkspaceExtensionView: View {
         }
         .font(DS.Font.captionEmphasis).padding(.leading, 8).padding(.trailing, 4)
         .frame(height: PaneTitleBar.height)
-        .modifier(ChromeSurface(palette: ChromePalette(model: model)))
+        .modifier(ChromeSurface(palette: ChromePalette(model: model), material: opts.material))
         .contextMenu { PaneContextMenu(actions: actions) }
     }
 }

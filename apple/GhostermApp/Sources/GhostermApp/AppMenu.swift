@@ -72,6 +72,16 @@ final class AppCommands: NSObject {
 
     @objc func toggleTabPlacement(_ sender: Any?) { model?.toggleTabPlacement() }
 
+    @objc func revealToolbar(_ sender: Any?) {
+        guard let model else { return }
+        NotificationCenter.default.post(name: .ghostermRevealToolbar, object: model)
+    }
+
+    @objc func revealPaneHeader(_ sender: Any?) {
+        guard let model else { return }
+        NotificationCenter.default.post(name: .ghostermRevealPaneHeader, object: model)
+    }
+
     @objc func searchTabs(_ sender: Any?) {
         NotificationCenter.default.post(name: .ghostermSearchTabs, object: nil)
     }
@@ -264,6 +274,16 @@ enum AppMenu {
         reset.target = commands
         menu.addItem(reset)
         menu.addItem(sidebar)
+        let revealToolbar = NSMenuItem(title: "显示工具栏", action: #selector(AppCommands.revealToolbar(_:)),
+                                       keyEquivalent: "t")
+        revealToolbar.keyEquivalentModifierMask = [.command, .option]
+        revealToolbar.target = commands
+        menu.addItem(revealToolbar)
+        let revealPaneHeader = NSMenuItem(title: "显示当前窗格标题栏", action: #selector(AppCommands.revealPaneHeader(_:)),
+                                          keyEquivalent: "T")
+        revealPaneHeader.keyEquivalentModifierMask = [.command, .option, .shift]
+        revealPaneHeader.target = commands
+        menu.addItem(revealPaneHeader)
         menu.addItem(.separator())
         let nextTab = NSMenuItem(title: "下一个标签页",
                                  action: #selector(AppCommands.nextTab(_:)), keyEquivalent: "\t")
@@ -321,6 +341,8 @@ extension Notification.Name {
     /// 广播给视图，结构的改动仍由视图/模型自己做。
     static let ghostermShowSettings = Notification.Name("Ghosterm.showSettings")
     static let ghostermSearchTabs = Notification.Name("Ghosterm.searchTabs")
+    static let ghostermRevealToolbar = Notification.Name("Ghosterm.revealToolbar")
+    static let ghostermRevealPaneHeader = Notification.Name("Ghosterm.revealPaneHeader")
     static let ghostermPluginCommands = Notification.Name("Ghosterm.pluginCommands")
     static let ghostermPluginShortcut = Notification.Name("Ghosterm.pluginShortcut")
 }

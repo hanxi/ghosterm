@@ -24,12 +24,39 @@ public enum PaneGap {
 
 // MARK: - 窗格标题栏
 
+public enum ChromeVisibility: String, CaseIterable, Identifiable {
+    case always
+    case hover
+    case hidden
+
+    public var id: Self { self }
+    public var title: String {
+        switch self {
+        case .always: return "始终显示"
+        case .hover: return "悬停时显示"
+        case .hidden: return "隐藏"
+        }
+    }
+}
+
+public enum InterfaceMaterial: String, CaseIterable, Identifiable {
+    case classic = "Classic"
+    case glass = "Glass"
+
+    public var id: Self { self }
+}
+
 /// 窗格标题栏（状态点 + 进程名 + 目录 + 右侧按钮）。
 public enum PaneTitleBar {
     /// 画不画标题栏。默认**开**，理由是远程场景：本地四个 zsh 分不清
     /// 无所谓，但「哪一格是 prod-web-01」必须一眼看出来。
     public static let visibleKey = "Ghosterm.paneTitleBarVisible"
     public static let visibleDefault = true
+    public static let visibilityKey = "Ghosterm.paneTitleBarVisibility"
+
+    public static func visibility(_ rawValue: String?, legacyVisible: Bool) -> ChromeVisibility {
+        rawValue.flatMap(ChromeVisibility.init(rawValue:)) ?? (legacyVisible ? .always : .hidden)
+    }
 
     /// 标题栏高度。**不可配**：可调只会让布局断言炸成一片，
     /// 而它本来就只有「够放一行小字」这一个正确值。

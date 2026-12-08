@@ -42,6 +42,8 @@ public enum ShortcutCatalog {
         ShortcutGroup(title: "窗口与界面", items: [
             ShortcutItem(title: "关闭窗口", keys: "⇧⌘W"),
             ShortcutItem(title: "切换标签位置", keys: "⌥⌘S"),
+            ShortcutItem(title: "显示工具栏", keys: "⌥⌘T"),
+            ShortcutItem(title: "显示当前窗格标题栏", keys: "⌥⇧⌘T"),
             ShortcutItem(title: "文件面板", keys: "⇧⌘E"),
             ShortcutItem(title: "插件命令…", keys: "⇧⌘P"),
             ShortcutItem(title: "运行已绑定的插件命令", keys: "⇧⌘Y"),

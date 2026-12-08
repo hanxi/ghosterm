@@ -34,6 +34,23 @@ struct RootView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var tabs: TabManager
     private var showsSidebar: Bool { model.preferences.tabPlacement == .sidebar }
+    private var toolbarVisibility: ChromeVisibility { model.preferences.toolbarVisibility }
+    private var material: InterfaceMaterial { model.preferences.interfaceMaterial }
+    @AppStorage(PaneGap.key) private var paneGap = PaneGap.defaultValue
+    @State private var toolbarHovered = false
+    @State private var reveal: ChromeReveal?
+
+    private var toolbarFloats: Bool {
+        toolbarVisibility != .always && (toolbarHovered || reveal?.target == .toolbar)
+    }
+
+    private var paneOptions: PaneChromeOptions {
+        let paneID: UUID?
+        if case .pane(let id) = reveal?.target { paneID = id } else { paneID = nil }
+        return PaneChromeOptions(gap: PaneGap.resolved(paneGap),
+                                visibility: model.preferences.paneHeaderVisibility,
+                                material: material, revealedPaneID: paneID, suppressHover: toolbarFloats)
+    }
     private var tmuxBinding: Binding<TmuxChooser?> {
         Binding(get: { panel == nil ? model.tmuxChooser : nil },
                 set: { if $0 == nil { model.dismissTmux() } })
@@ -50,15 +67,19 @@ struct RootView: View {
     var body: some View {
         // 工作区始终留在同一棵树中，布局切换只增减导航与可用空间。
         HStack(spacing: 0) {
-            if showsSidebar {
-                Sidebar(model: model, tabs: tabs)
-                    .frame(width: DS.sidebarWidth)
-                Rectangle().fill(Color(nsColor: ChromePalette(model: model).separator)).frame(width: 1)
+            if toolbarVisibility == .always && showsSidebar {
+                sidebar
             }
             VStack(spacing: 0) {
-                if model.preferences.tabPlacement == .top {
-                    TabStrip(model: model, tabs: tabs)
-                    Rectangle().fill(Color(nsColor: ChromePalette(model: model).separator)).frame(height: 1)
+                if toolbarVisibility == .always {
+                    if model.preferences.tabPlacement == .top {
+                        topToolbar
+                    }
+                } else {
+                    // 标准窗口按钮的底边在 26pt 以内，给它们和拖窗留出固定空间。
+                    Color.clear.frame(height: WindowChrome.controlsHeight)
+                        .background(WindowDragArea())
+                        .accessibilityHidden(true)
                 }
                 if let error = model.terminalConfigError {
                     TerminalConfigurationError(message: error) { SettingsWindow.open(model: model) }
@@ -81,6 +102,41 @@ struct RootView: View {
         // 否则 SwiftUI 会把内容压到系统标题栏以下，看起来就是「红绿灯
         // 在一条灰带上、顶栏在它下面」。
         .ignoresSafeArea(.container, edges: .top)
+        .overlay(alignment: .topLeading) {
+            if toolbarFloats {
+                if showsSidebar { sidebar } else { topToolbar }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if toolbarVisibility == .hover || toolbarFloats {
+                let depth = toolbarFloats
+                    ? (showsSidebar ? DS.sidebarWidth + 1 : WindowChrome.barHeight)
+                    : ChromeHoverRegion.edgeDepth
+                ChromeHoverRegion(isPresented: $toolbarHovered,
+                                  identifier: "toolbar-hover",
+                                  width: showsSidebar ? depth : nil,
+                                  height: showsSidebar ? nil : depth + (toolbarFloats ? 1 : 0))
+                    .id(model.preferences.tabPlacement)
+            }
+        }
+        .onChange(of: model.preferences.tabPlacement) { _ in clearChromeReveal() }
+        .onChange(of: toolbarVisibility) { _ in clearChromeReveal() }
+        .onChange(of: tabs.activeTabID) { _ in
+            if case .pane = reveal?.target { reveal = nil }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ghostermRevealToolbar, object: model)) { _ in
+            guard toolbarVisibility != .always else { return }
+            reveal = ChromeReveal(target: .toolbar)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ghostermRevealPaneHeader, object: model)) { _ in
+            guard !paneOptions.showsTitleBar, let paneID = tabs.activeTab?.activeWorkspacePaneID else { return }
+            reveal = ChromeReveal(target: .pane(paneID))
+        }
+        .task(id: reveal?.id) {
+            guard let id = reveal?.id else { return }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            if reveal?.id == id { reveal = nil }
+        }
         // 关闭标签页：胶囊上的 × 发通知过来（视图不直接改 tabs）。
         .onReceive(NotificationCenter.default.publisher(
             for: .ghostermRequestCloseTab)) { note in
@@ -183,6 +239,26 @@ struct RootView: View {
         }
     }
 
+    private var sidebar: some View {
+        HStack(spacing: 0) {
+            Sidebar(model: model, tabs: tabs, material: material)
+                .frame(width: DS.sidebarWidth)
+            Rectangle().fill(Color(nsColor: ChromePalette(model: model).separator)).frame(width: 1)
+        }
+    }
+
+    private var topToolbar: some View {
+        VStack(spacing: 0) {
+            TabStrip(model: model, tabs: tabs, material: material)
+            Rectangle().fill(Color(nsColor: ChromePalette(model: model).separator)).frame(height: 1)
+        }
+    }
+
+    private func clearChromeReveal() {
+        reveal = nil
+        toolbarHovered = false
+    }
+
     private func openPendingConnection() {
         guard let request = pendingConnection else { return }
         pendingConnection = nil
@@ -198,7 +274,7 @@ struct RootView: View {
             }
             ForEach(tabs.tabs) { tab in
                 TabContentView(model: model, tab: tab,
-                               isActive: tab.id == tabs.activeTabID)
+                               isActive: tab.id == tabs.activeTabID, opts: paneOptions)
                     .opacity(tab.id == tabs.activeTabID ? 1 : 0)
                     .allowsHitTesting(tab.id == tabs.activeTabID)
                     .zIndex(tab.id == tabs.activeTabID ? 1 : 0)
@@ -206,6 +282,16 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+
+private struct ChromeReveal {
+    enum Target: Equatable {
+        case toolbar
+        case pane(UUID)
+    }
+
+    let id = UUID()
+    let target: Target
 }
 
 private enum WindowPanel: String, Identifiable {
@@ -218,17 +304,10 @@ private struct TabContentView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var tab: TerminalTab
     let isActive: Bool
-
-    // 窗格外观的两项偏好。读成 @AppStorage 而不是一次性快照：设置页一改，
-    // 这里立刻重画（用户改完要能当场看见效果，不该要求重开窗口）。
-    @AppStorage(PaneGap.key) private var paneGap = PaneGap.defaultValue
-    @AppStorage(PaneTitleBar.visibleKey)
-    private var titleBarVisible = PaneTitleBar.visibleDefault
+    let opts: PaneChromeOptions
 
     var body: some View {
-        WorkspaceView(model: model, tab: tab, isActive: isActive,
-                      opts: PaneChromeOptions(gap: PaneGap.resolved(paneGap),
-                                              showsTitleBar: titleBarVisible))
+        WorkspaceView(model: model, tab: tab, isActive: isActive, opts: opts)
     }
 
 }
@@ -256,21 +335,6 @@ struct PaneView: View {
         PaneCard(gap: opts.gap, isFocused: isFocused, isSplit: tab.isSplit,
                  palette: ChromePalette(model: model)) {
             VStack(spacing: 0) {
-                if !opts.showsTitleBar {
-                    WorkspaceHiddenHandle(tab: tab, paneID: pane.id)
-                        .contextMenu { PaneContextMenu(actions: actions) }
-                }
-                if opts.showsTitleBar {
-                    PaneTitleBarView(
-                        pane: pane, fallbackTitle: tab.title,
-                        palette: ChromePalette(model: model),
-                        isFocused: isFocused,
-                        actions: actions, isSplit: tab.isSplit,
-                        dragProvider: {
-                            tab.zoomedPaneID = nil
-                            return workspaceDragProvider(tab: tab, paneID: pane.id)
-                        })
-                }
                 if let context = pane.tmuxContext {
                     Text("tmux · 连接时选择：\(context.selectedName)")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -279,6 +343,21 @@ struct PaneView: View {
                 }
                 terminalArea
             }
+            .modifier(PaneHeaderLayout(opts: opts, paneID: pane.id, isVisible: isVisible,
+                                       onDismiss: { preview(nil) }) {
+                PaneTitleBarView(
+                    pane: pane, fallbackTitle: tab.title,
+                    palette: ChromePalette(model: model),
+                    isFocused: isFocused,
+                    actions: actions, isSplit: tab.isSplit, material: opts.material,
+                    dragProvider: {
+                        tab.zoomedPaneID = nil
+                        return workspaceDragProvider(tab: tab, paneID: pane.id)
+                    })
+            } hiddenHandle: {
+                WorkspaceHiddenHandle(tab: tab, paneID: pane.id)
+                    .contextMenu { PaneContextMenu(actions: actions) }
+            })
         }
     }
 

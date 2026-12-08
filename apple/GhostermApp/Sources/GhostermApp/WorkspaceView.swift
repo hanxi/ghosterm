@@ -104,7 +104,7 @@ struct WorkspaceView: NSViewRepresentable {
            button.isDescendant(of: self) {
             window?.makeFirstResponder(nil)
         }
-        if self.tab !== tab || !isActive || !opts.showsTitleBar || tab.isLocked ||
+        if self.tab !== tab || !isActive || self.opts.visibility != opts.visibility || tab.isLocked ||
             placement != model.preferences.tabPlacement || zoomedID != tab.zoomedPaneID ||
             workspaceLayout != tab.workspaceLayout || focusedPaneID != tab.activeWorkspacePaneID {
             splitPreview.clear()
@@ -194,7 +194,7 @@ struct WorkspaceView: NSViewRepresentable {
     func minimum(_ id: UUID) -> CGSize {
         let gap = CGFloat(opts.gap)
         if let file = tab?.workspacePanes.first(where: { $0.id == id })?.files {
-            let title = opts.showsTitleBar ? PaneTitleBar.height : 6
+            let title = opts.reservedHeaderHeight
             let chrome = file.chromeHeight ?? Self.fallbackFileChrome
             return CGSize(width: 260 + gap,
                           height: title + chrome + Self.fileContentMinimum + gap)
@@ -261,7 +261,7 @@ struct WorkspaceView: NSViewRepresentable {
             if splitPreview.paneID == paneID { splitPreview.clear() }
             return
         }
-        guard isActive, opts.showsTitleBar, window?.isKeyWindow == true, tab?.isLocked == false, !isDraggingPane,
+        guard isActive, window?.isKeyWindow == true, tab?.isLocked == false, !isDraggingPane,
               preview == nil, let content = previewContent(for: paneID) else { splitPreview.clear(); return }
         splitPreview.show(paneID: paneID, axis: axis, content: content)
     }

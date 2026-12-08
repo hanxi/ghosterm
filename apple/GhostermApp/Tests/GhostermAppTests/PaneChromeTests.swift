@@ -128,12 +128,9 @@ final class PaneChromeTests: XCTestCase {
     private func renderSplit(gap: Int, titleBar: Bool) throws -> (Frame, Double) {
         let d = UserDefaults.standard
         let oldGap = d.object(forKey: PaneGap.key)
-        let oldBar = d.object(forKey: PaneTitleBar.visibleKey)
         d.set(gap, forKey: PaneGap.key)
-        d.set(titleBar, forKey: PaneTitleBar.visibleKey)
         addTeardownBlock {
             d.set(oldGap, forKey: PaneGap.key)
-            d.set(oldBar, forKey: PaneTitleBar.visibleKey)
         }
 
         let dir = workspaceTestTmp + "pane-chrome-\(UUID().uuidString)"
@@ -149,6 +146,7 @@ final class PaneChromeTests: XCTestCase {
         model.tabs.add(tab)
         tab.split(axis: .horizontal, with: TerminalPane())
         model.preferences.tabPlacement = .top
+        model.preferences.paneHeaderVisibility = titleBar ? .always : .hidden
         return render(RootView(model: model), size: Self.size)
     }
 
@@ -166,12 +164,9 @@ final class PaneChromeTests: XCTestCase {
         throws -> (frames: [CGRect], host: CGRect) {
         let d = UserDefaults.standard
         let old = d.object(forKey: PaneGap.key)
-        let oldTitleBar = d.object(forKey: PaneTitleBar.visibleKey)
         d.set(gap, forKey: PaneGap.key)
-        d.set(true, forKey: PaneTitleBar.visibleKey)
         addTeardownBlock {
             d.set(old, forKey: PaneGap.key)
-            d.set(oldTitleBar, forKey: PaneTitleBar.visibleKey)
         }
 
         let dir = workspaceTestTmp + "pane-gap-\(UUID().uuidString)"
@@ -282,9 +277,7 @@ final class PaneChromeTests: XCTestCase {
         -> (Frame, Double) {
         let d = UserDefaults.standard
         let oldGap = d.object(forKey: PaneGap.key)
-        let oldBar = d.object(forKey: PaneTitleBar.visibleKey)
         d.set(PaneGap.standard, forKey: PaneGap.key)
-        d.set(true, forKey: PaneTitleBar.visibleKey)
         // 外观由调用方 `defer` 还原（同 SettingsUITests 的写法）。注意：还原
         // `NSApp.appearance` 并不能把**线程当前外观**也还回去，那条残留会让后
         // 面用例裸取的 `NSColor.xxx.cgColor` 解成暗色——抓帧的 helper 因此一律
@@ -293,8 +286,6 @@ final class PaneChromeTests: XCTestCase {
         addTeardownBlock {
             if let oldGap { d.set(oldGap, forKey: PaneGap.key) }
             else { d.removeObject(forKey: PaneGap.key) }
-            if let oldBar { d.set(oldBar, forKey: PaneTitleBar.visibleKey) }
-            else { d.removeObject(forKey: PaneTitleBar.visibleKey) }
         }
         let dir = workspaceTestTmp + "pane-focus-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: dir,

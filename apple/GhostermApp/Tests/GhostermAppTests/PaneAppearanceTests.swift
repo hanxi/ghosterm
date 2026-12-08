@@ -10,6 +10,16 @@ import XCTest
 
 final class PaneAppearanceTests: XCTestCase {
 
+    func testPaneHeaderVisibilityPreservesTheLegacyPreferenceUntilAnExplicitChoice() {
+        XCTAssertEqual(PaneTitleBar.visibility(nil, legacyVisible: true), .always)
+        XCTAssertEqual(PaneTitleBar.visibility(nil, legacyVisible: false), .hidden)
+        XCTAssertEqual(PaneTitleBar.visibility("unknown", legacyVisible: false), .hidden)
+        for visibility in ChromeVisibility.allCases {
+            XCTAssertEqual(PaneTitleBar.visibility(visibility.rawValue, legacyVisible: true), visibility)
+            XCTAssertEqual(PaneTitleBar.visibility(visibility.rawValue, legacyVisible: false), visibility)
+        }
+    }
+
     // MARK: - 间距
 
     /// 越界值收回默认档，合法档原样保留。

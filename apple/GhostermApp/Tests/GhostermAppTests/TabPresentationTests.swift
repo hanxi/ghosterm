@@ -30,6 +30,24 @@ final class TabPresentationTests: XCTestCase {
                        "窗口应读取指定存储")
     }
 
+    func testChromePreferencesPersistWithLegacyPaneFallback() throws {
+        let store = try defaults()
+        var preferences = AppPreferences(defaults: store)
+        XCTAssertEqual(preferences.toolbarVisibility, .always)
+        XCTAssertEqual(preferences.interfaceMaterial, .classic)
+        XCTAssertEqual(preferences.paneHeaderVisibility, .always)
+        store.set(false, forKey: PaneTitleBar.visibleKey)
+        XCTAssertEqual(preferences.paneHeaderVisibility, .hidden)
+        preferences.paneHeaderVisibility = .hover
+        preferences.toolbarVisibility = .hidden
+        preferences.interfaceMaterial = .glass
+        let reopened = AppPreferences(defaults: store)
+        XCTAssertEqual(reopened.paneHeaderVisibility, .hover)
+        XCTAssertEqual(reopened.toolbarVisibility, .hidden)
+        XCTAssertEqual(reopened.interfaceMaterial, .glass)
+        XCTAssertEqual(store.object(forKey: PaneTitleBar.visibleKey) as? Bool, false)
+    }
+
     func testModelPublishesLayoutChangesWithoutChangingTabs() throws {
         _ = NSApplication.shared
         let dir = sessionTestDirectory()

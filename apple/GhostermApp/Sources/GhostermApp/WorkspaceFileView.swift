@@ -20,7 +20,7 @@ struct WorkspaceHiddenHandle: View {
     @State private var hover = false
     var body: some View {
         Color.primary.opacity(hover ? 0.12 : 0)
-            .frame(height: 6).contentShape(Rectangle())
+            .frame(height: ChromeHoverRegion.edgeDepth).contentShape(Rectangle())
             .onHover { hover = $0 }
             .modifier(WorkspaceTitleDrag(provider: { tab.zoomedPaneID = nil; return workspaceDragProvider(tab: tab, paneID: paneID) }))
             .help("拖动以调整窗格位置")
@@ -44,8 +44,6 @@ struct WorkspaceFileView: View {
         PaneCard(gap: opts.gap, isFocused: isFocused, isSplit: tab.isSplit,
                  palette: ChromePalette(model: model)) {
             VStack(spacing: 0) {
-                if opts.showsTitleBar { title }
-                else { WorkspaceHiddenHandle(tab: tab, paneID: file.id).contextMenu { PaneContextMenu(actions: actions) } }
                 if let panel = file.panel {
                     FilesPanelView(panel: panel, downloadTo: { download($0) }, uploadFrom: { uploadPicker(panel) },
                                    side: file.remote ? .remote : .local,
@@ -65,6 +63,13 @@ struct WorkspaceFileView: View {
                 }
             }
             .background(Color(nsColor: .textBackgroundColor))
+            .modifier(PaneHeaderLayout(opts: opts, paneID: file.id, isVisible: isVisible,
+                                       onDismiss: { preview(nil) }) {
+                title
+            } hiddenHandle: {
+                WorkspaceHiddenHandle(tab: tab, paneID: file.id)
+                    .contextMenu { PaneContextMenu(actions: actions) }
+            })
         }
     }
     private var title: some View {
@@ -82,7 +87,7 @@ struct WorkspaceFileView: View {
         }
         .font(DS.Font.captionEmphasis).padding(.leading, 8).padding(.trailing, 4)
         .frame(height: PaneTitleBar.height)
-        .modifier(ChromeSurface(palette: ChromePalette(model: model)))
+        .modifier(ChromeSurface(palette: ChromePalette(model: model), material: opts.material))
         .contextMenu { PaneContextMenu(actions: actions) }
     }
     private func download(_ entry: FileEntry) {

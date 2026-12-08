@@ -4,9 +4,11 @@ import SwiftUI
 struct HoverTracking: NSViewRepresentable {
     @Binding var hovering: Bool
     var identifier: String?
+    var keyWindowOnly = false
     func makeNSView(context: Context) -> HoverTrackingView {
         let view = HoverTrackingView()
         view.identifier = identifier.map { NSUserInterfaceItemIdentifier(rawValue: $0) }
+        view.keyWindowOnly = keyWindowOnly
         view.changed = { hovering = $0 }
         return view
     }
@@ -18,11 +20,25 @@ struct HoverTracking: NSViewRepresentable {
 
 final class HoverTrackingView: NSView {
     var changed: ((Bool) -> Void)?
+    var keyWindowOnly = false
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        if keyWindowOnly, let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
+                                                   name: NSWindow.didResignKeyNotification, object: window)
+        }
+    }
+
+    @objc private func windowResignedKey() { changed?(false) }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        let activity: NSTrackingArea.Options = keyWindowOnly ? .activeInKeyWindow : .activeAlways
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, activity],
                                        owner: self, userInfo: nil))
     }
     override func mouseEntered(with event: NSEvent) { changed?(true) }

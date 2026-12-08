@@ -311,11 +311,10 @@ import XCTest
     }
 
     func testTitleAndHiddenHandleMenusKeepThePaneTargetAndShortcuts() throws {
-        let saved = UserDefaults.standard.object(forKey: PaneTitleBar.visibleKey)
-        defer { UserDefaults.standard.set(saved, forKey: PaneTitleBar.visibleKey) }
         let (f, tab, first, second, workspace) = try splitFixture(); defer { f.close() }
         for visible in [true, false] {
-            UserDefaults.standard.set(visible, forKey: PaneTitleBar.visibleKey); f.settle()
+            f.model.preferences.paneHeaderVisibility = visible ? .always : .hidden
+            f.settle()
             tab.activeWorkspacePaneID = first.id; f.settle()
             if !visible { XCTAssertTrue(f.views(PaneActionsHost.self).isEmpty, "隐藏标题栏后不应残留窗格按钮") }
             let frame = try XCTUnwrap(workspace.hosts[second.id]).frame

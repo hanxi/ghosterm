@@ -5,6 +5,7 @@ import SwiftUI
 struct Sidebar: View {
     @ObservedObject var model: AppModel
     @ObservedObject var tabs: TabManager
+    var material: InterfaceMaterial = .classic
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,9 +28,10 @@ struct Sidebar: View {
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
                 .onChange(of: tabs.activeTabID) { id in if let id { scroller.scrollTo(id) } }
+                .onAppear { if let id = tabs.activeTabID { scroller.scrollTo(id) } }
             }
         }
-        .modifier(ChromeSurface(palette: ChromePalette(model: model)))
+        .modifier(ChromeSurface(palette: ChromePalette(model: model), material: material))
     }
 }
 

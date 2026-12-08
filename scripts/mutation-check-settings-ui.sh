@@ -24,8 +24,8 @@
 #      系统浅色 + 用户选深色会解出**白底** + 浅字，用户报的「看不清」。
 #   U10 preferences 不是 @Published——改默认 shell 只写 UserDefaults、不发
 #      objectWillChange，用户报的「命令行解释器切换后下拉列表没更新」。
-#   U11 外观页定高不对表（640）——用户报的「外观设置下面空很多」，底部 145pt
-#      留白，打上界。**锚点写的是当前那个数**（现在是 560），所以每次增删外观
+#   U11 外观页定高过大——用户报的「外观设置下面空很多」，打留白上界。
+#      **锚点写的是当前那个数**，所以每次增删外观
 #      页的行都要把锚点跟着改：锚点失配时这段会打 traceback 并以「期望 red 实际
 #      green」收场，那不是断言没牙，是变异根本没落地。
 #   U12 键盘页定高回到 420（装不下内容）——底部 91pt 藏在滚动里，打下界。
@@ -221,22 +221,27 @@ echo "== U7：配色色块被塞回 Menu 的 label（色块不画） =="
 python3 - "$SETTINGS" <<'PYU7'
 import sys
 p = sys.argv[1]; s = open(p).read()
-old = """                PopupLabel(title: selected ?? "（不设置）")
+old = """                PopupLabel(title: model.terminalFontSelection.external ? "由附加配置管理" : selected ?? "（不设置）")
             }
-            .disabled(model.availableThemes.isEmpty)
+            .disabled(model.availableThemes.isEmpty || model.terminalFontSelection.external)
             .accessibilityLabel(slot.title)
-            .accessibilityValue(selected ?? "不设置")
+            .accessibilityValue(model.terminalFontSelection.external ? "由附加配置管理" : selected ?? "不设置")
 
-            if let preview = preview(of: selected) {
+            if !model.terminalFontSelection.external, let preview = preview(of: selected) {
                 ThemeSwatch(preview: preview)
             }
 """
 new = """                /* GT_MUTATION_MARK：色块塞回 label（被 AppKit 吃掉） */
-                HStack { PopupLabel(title: selected ?? "（不设置）"); if let pv = preview(of: selected) { ThemeSwatch(preview: pv) } }
+                HStack {
+                    PopupLabel(title: model.terminalFontSelection.external ? "由附加配置管理" : selected ?? "（不设置）")
+                    if !model.terminalFontSelection.external, let preview = preview(of: selected) {
+                        ThemeSwatch(preview: preview)
+                    }
+                }
             }
-            .disabled(model.availableThemes.isEmpty)
+            .disabled(model.availableThemes.isEmpty || model.terminalFontSelection.external)
             .accessibilityLabel(slot.title)
-            .accessibilityValue(selected ?? "不设置")
+            .accessibilityValue(model.terminalFontSelection.external ? "由附加配置管理" : selected ?? "不设置")
 """
 assert old in s, "U7 锚点缺失"
 open(p, 'w').write(s.replace(old, new, 1))
@@ -306,23 +311,23 @@ expect red "U10 改默认 shell 后 objectWillChange 不发（下拉不刷新）
 expect green "U10 指向性（标签页结构不受影响）" run_other
 rollback
 
-echo "== U11：外观页定高不收（回 640 → 底部空一大截） =="
+echo "== U11：外观页定高过大（底部空一大截） =="
 python3 - "$SETTINGS" <<'PYU11'
 import sys
 p = sys.argv[1]; s = open(p).read()
-old = "            case .appearance: return 572"
-new = "            case .appearance: return 640 /* GT_MUTATION_MARK：定高不对表 */"
+old = "            case .appearance: return 674"
+new = "            case .appearance: return 754 /* GT_MUTATION_MARK：定高不对表 */"
 assert old in s, "U11 锚点缺失"
 open(p, 'w').write(s.replace(old, new, 1))
 PYU11
-expect red "U11 外观页底部留白 ~190pt（定高远大于内容）" run_ui
+expect red "U11 外观页底部留白超出容差（定高远大于内容）" run_ui
 rollback
 
 echo "== U12：键盘页定高装不下内容（回 420 → 底部藏滚动里） =="
 python3 - "$SETTINGS" <<'PYU12'
 import sys
 p = sys.argv[1]; s = open(p).read()
-old = "            case .keyboard: return 640"
+old = "            case .keyboard: return 702"
 new = "            case .keyboard: return 420 /* GT_MUTATION_MARK：定高不对表 */"
 assert old in s, "U12 锚点缺失"
 open(p, 'w').write(s.replace(old, new, 1))

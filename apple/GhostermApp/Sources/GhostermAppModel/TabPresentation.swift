@@ -6,5 +6,5 @@ public enum TabPlacement: String, CaseIterable, Identifiable {
     case top
 
     public var id: Self { self }
-    public var title: String { self == .sidebar ? "侧边" : "顶部" }
+    public var title: String { self == .sidebar ? "左侧" : "顶部" }
 }

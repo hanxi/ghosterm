@@ -274,6 +274,8 @@ public struct AppPreferences {
         case rememberDirectories = "Ghosterm.rememberDirectories"
         case lockTabsOnLaunch = "Ghosterm.lockTabsOnLaunch"
         case tabPlacement = "Ghosterm.tabPlacement"
+        case toolbarVisibility = "Ghosterm.toolbarVisibility"
+        case interfaceMaterial = "Ghosterm.interfaceMaterial"
         case pluginCommandShortcut = "Ghosterm.pluginCommandShortcut"
     }
 
@@ -284,6 +286,24 @@ public struct AppPreferences {
     public var tabPlacement: TabPlacement {
         get { defaults.string(forKey: Key.tabPlacement.rawValue).flatMap(TabPlacement.init(rawValue:)) ?? .sidebar }
         set { defaults.set(newValue.rawValue, forKey: Key.tabPlacement.rawValue) }
+    }
+
+    public var toolbarVisibility: ChromeVisibility {
+        get { defaults.string(forKey: Key.toolbarVisibility.rawValue).flatMap(ChromeVisibility.init(rawValue:)) ?? .always }
+        set { defaults.set(newValue.rawValue, forKey: Key.toolbarVisibility.rawValue) }
+    }
+
+    public var paneHeaderVisibility: ChromeVisibility {
+        get {
+            PaneTitleBar.visibility(defaults.string(forKey: PaneTitleBar.visibilityKey),
+                                    legacyVisible: bool(PaneTitleBar.visibleKey, default: PaneTitleBar.visibleDefault))
+        }
+        set { defaults.set(newValue.rawValue, forKey: PaneTitleBar.visibilityKey) }
+    }
+
+    public var interfaceMaterial: InterfaceMaterial {
+        get { defaults.string(forKey: Key.interfaceMaterial.rawValue).flatMap(InterfaceMaterial.init(rawValue:)) ?? .classic }
+        set { defaults.set(newValue.rawValue, forKey: Key.interfaceMaterial.rawValue) }
     }
 
     var pluginCommandShortcut: [String]? {

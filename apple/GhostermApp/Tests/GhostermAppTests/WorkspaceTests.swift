@@ -518,7 +518,7 @@ import XCTest
         XCTAssertEqual(cancelledChrome, narrowChrome, accuracy: 0.5,
                        "收起搜索栏后最小高度要回落")
 
-        opts = PaneChromeOptions(gap: PaneGap.standard, showsTitleBar: false)
+        opts = PaneChromeOptions(gap: PaneGap.standard, visibility: .hidden)
         pump(narrowView, narrowTab)
         XCTAssertEqual(narrowView.minimum(narrowFile.id).height,
                        expected(cancelledChrome, title: 6), accuracy: 0.5,

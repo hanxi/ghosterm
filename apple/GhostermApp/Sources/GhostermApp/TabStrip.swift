@@ -7,6 +7,7 @@ private let tabSpacing: CGFloat = 4
 struct TabStrip: View {
     @ObservedObject var model: AppModel
     @ObservedObject var tabs: TabManager
+    var material: InterfaceMaterial = .classic
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragPreview: TabDragPreview?
 
@@ -44,7 +45,7 @@ struct TabStrip: View {
             NewConnectionButton(tint: ChromePalette(model: model).foreground).frame(width: DS.controlSize, height: DS.controlSize)
         }
         .background(TitleBarDragMonitor(preview: $dragPreview, animation: reorderAnimation))
-        .modifier(ChromeSurface(palette: ChromePalette(model: model)))
+        .modifier(ChromeSurface(palette: ChromePalette(model: model), material: material))
     }
 }
 

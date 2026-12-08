@@ -28,9 +28,23 @@ struct ChromePalette {
 
 struct ChromeSurface: ViewModifier {
     let palette: ChromePalette
+    var material: InterfaceMaterial = .classic
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     func body(content: Content) -> some View {
         content.foregroundStyle(palette.ink)
-            .background(palette.fill)
+            .background {
+                if material == .glass && !reduceTransparency {
+                    Rectangle()
+                        .fill(.regularMaterial)
+                        .overlay(palette.fill.opacity(palette.isDark ? 0.58 : 0.48))
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(palette.ink.opacity(0.14)).frame(height: 1)
+                        }
+                } else {
+                    palette.fill
+                }
+            }
             .environment(\.colorScheme, palette.colorScheme)
     }
 }

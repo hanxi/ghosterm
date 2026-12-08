@@ -122,11 +122,11 @@ expect green "P1 指向性（标签页结构不受影响）" run_other
 rollback
 
 echo "== P2：窗格标题栏开关没接上（关了照画） =="
-python3 - "$ROOTVIEW" <<'PY'
+python3 - "$CHROME" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-old = "                if opts.showsTitleBar {"
-new = "                if true { /* GT_MUTATION_MARK：无视偏好 */"
+old = "            if opts.showsTitleBar { title() }"
+new = "            if true { title() } /* GT_MUTATION_MARK：无视偏好 */"
 assert old in s, "P2 锚点缺失"
 open(p, 'w').write(s.replace(old, new, 1))
 PY

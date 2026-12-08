@@ -100,12 +100,43 @@ import XCTest
         }
     }
 
+    func testGlassChangesChromeInBothThemesAndKeepsTerminalBackground() throws {
+        restoreGap()
+        let f = try TabWindowFixture()
+        defer { f.close() }
+        let (_, surface) = try f.shell("Glass")
+        f.model.preferences.tabPlacement = .top
+        let titleBottom = WindowChrome.barHeight + 1 + PaneTitleBar.height - 1
+        for (background, foreground, rgb) in [
+            ("252a33", "d1d8e2", [37, 42, 51] as [CGFloat]),
+            ("f6f7f9", "35404e", [246, 247, 249]),
+        ] {
+            try f.model.replaceTerminalConfig("background = #\(background)\nforeground = #\(foreground)\n")
+            f.settle()
+            surface.setVisible(true)
+            surface.draw()
+            f.settle()
+            f.model.preferences.interfaceMaterial = .classic
+            let classic = try image(f)
+            f.model.preferences.interfaceMaterial = .glass
+            let glass = try image(f)
+            for y in [WindowChrome.barHeight - 1, titleBottom] {
+                let scale = CGFloat(glass.pixelsWide) / f.root.bounds.width
+                let x = Int(700 * scale)
+                var before = [Int](repeating: 0, count: classic.samplesPerPixel)
+                var after = [Int](repeating: 0, count: glass.samplesPerPixel)
+                classic.getPixel(&before, atX: x, y: Int(y * scale))
+                glass.getPixel(&after, atX: x, y: Int(y * scale))
+                XCTAssertNotEqual(before, after, "Glass 应改变导航与窗格标题的材质")
+            }
+            try assertColor(glass, f, x: 700, y: 450, rgb: rgb, "Glass 不改变终端背景")
+        }
+    }
+
     /// 真生产窗格：上下终端 + 右侧文件，切焦点和标题开关均不能丢顶边。
     func testMixedPaneEdgesFollowFocusAndGap() throws {
         restoreGap()
         let defaults = UserDefaults.standard
-        let oldBar = defaults.object(forKey: PaneTitleBar.visibleKey)
-        defer { defaults.set(oldBar, forKey: PaneTitleBar.visibleKey) }
         let f = try TabWindowFixture(); defer { f.close() }
         try f.model.replaceTerminalConfig("background = #303030\nforeground = #dddddd\n")
         f.model.preferences.tabPlacement = .sidebar
@@ -123,7 +154,7 @@ import XCTest
         for gap in [10, 0] {
             defaults.set(gap, forKey: PaneGap.key)
             for bar in [true, false] {
-                defaults.set(bar, forKey: PaneTitleBar.visibleKey)
+                f.model.preferences.paneHeaderVisibility = bar ? .always : .hidden
                 for focused in [second.id, files.id] {
                     tab.activeWorkspacePaneID = focused
                     let shot = try image(f)

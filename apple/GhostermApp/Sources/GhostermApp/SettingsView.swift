@@ -78,8 +78,8 @@ struct SettingsView: View {
         var height: CGFloat {
             switch self {
             case .general: return 320
-            case .appearance: return 572
-            case .keyboard: return 640
+            case .appearance: return 674
+            case .keyboard: return 702
             case .configuration: return 590
             case .extensions: return 267
             }
@@ -321,11 +321,8 @@ private struct AppearancePane: View {
     @State private var terminalFontSize: Double = 13
     @State private var errorText: String?
 
-    // 窗格外观两项。用 @AppStorage 而不是 @State + 手写回存：主窗口那边
-    // 读的是同一批键，改完要**当场**生效（用户不该为了看效果重开窗口）。
     @AppStorage(PaneGap.key) private var paneGap = PaneGap.defaultValue
-    @AppStorage(PaneTitleBar.visibleKey)
-    private var paneTitleBarVisible = PaneTitleBar.visibleDefault
+    private var material: InterfaceMaterial { model.preferences.interfaceMaterial }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Padding.m) {
@@ -355,7 +352,20 @@ private struct AppearancePane: View {
 
             Divider()
 
-            SettingsRow("标签位置") {
+            SettingsRow("界面材质") {
+                Menu {
+                    ForEach(InterfaceMaterial.allCases) { style in
+                        Button(style.rawValue) { model.preferences.interfaceMaterial = style }
+                    }
+                } label: {
+                    PopupLabel(title: material.rawValue)
+                }
+                .accessibilityLabel("界面材质")
+                .accessibilityValue(material.rawValue)
+                .accessibilityIdentifier("settings-interface-material")
+            }
+
+            SettingsRow("工具栏位置") {
                 Menu {
                     ForEach(TabPlacement.allCases) { placement in
                         Button(placement.title) { model.preferences.tabPlacement = placement }
@@ -363,8 +373,15 @@ private struct AppearancePane: View {
                 } label: {
                     PopupLabel(title: model.preferences.tabPlacement.title)
                 }
-                .accessibilityLabel("标签位置")
+                .accessibilityLabel("工具栏位置")
                 .accessibilityValue(model.preferences.tabPlacement.title)
+            }
+
+            SettingsRow("工具栏显示") {
+                visibilityMenu("工具栏显示", selection: $model.preferences.toolbarVisibility)
+                    .accessibilityIdentifier("settings-toolbar-visibility")
+            } details: {
+                SettingsNote("悬停在工具栏所在的窗口边缘可以显示标签页。也可从「显示」菜单临时唤出。")
             }
 
             Divider()
@@ -437,10 +454,10 @@ private struct AppearancePane: View {
             }
 
             SettingsRow("窗格标题栏") {
-                Checkbox("显示", isOn: $paneTitleBarVisible)
+                visibilityMenu("窗格标题栏", selection: $model.preferences.paneHeaderVisibility)
+                .accessibilityIdentifier("settings-pane-header-visibility")
             } details: {
-                SettingsNote("每格顶上一条：状态点、进程名、目录。"
-                             + "可通过当前窗格、鼠标悬停或键盘入口操作。")
+                SettingsNote("标题栏显示窗格状态和操作。把指针移到窗格上缘，或从「显示」菜单唤出当前窗格的标题栏。")
             }
 
             if let errorText {
@@ -448,6 +465,18 @@ private struct AppearancePane: View {
             }
         }
         .onAppear(perform: load)
+    }
+
+    private func visibilityMenu(_ label: String, selection: Binding<ChromeVisibility>) -> some View {
+        Menu {
+            ForEach(ChromeVisibility.allCases) { choice in
+                Button(choice.title) { selection.wrappedValue = choice }
+            }
+        } label: {
+            PopupLabel(title: selection.wrappedValue.title)
+        }
+        .accessibilityLabel(label)
+        .accessibilityValue(selection.wrappedValue.title)
     }
 
     private var themesNote: String {
@@ -597,7 +626,7 @@ private struct KeyboardPane: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, DS.Padding.m)
-                    .padding(.vertical, DS.Padding.xs + 2)
+                    .padding(.vertical, DS.Padding.xs + 1)
                     .background(RoundedRectangle(cornerRadius: DS.Radius.s)
                         .fill(Color.secondary.opacity(0.08)))
                     .accessibilityElement(children: .combine)
