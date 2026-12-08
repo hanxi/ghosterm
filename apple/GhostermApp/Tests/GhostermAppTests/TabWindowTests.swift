@@ -117,6 +117,28 @@ import XCTest
         let originalFrame = window.frame
         try send(.leftMouseDown, at: body)
         try send(.leftMouseDragged, at: target)
+        XCTAssertTrue(f.until {
+            guard let moving = try? f.tabView(tab.id) else { return false }
+            let center = moving.convert(NSPoint(x: moving.bounds.midX, y: moving.bounds.midY), to: nil)
+            return abs(center.x - target.x) < 1
+        }, "松手前拖动标签必须随指针移动")
+        XCTAssertTrue(f.until {
+            guard let displaced = try? f.tabView(other.id) else { return false }
+            let center = displaced.convert(NSPoint(x: displaced.bounds.midX, y: displaced.bounds.midY), to: nil)
+            return abs(center.x - body.x) < 1
+        }, "松手前相邻标签必须滑动让位")
+        XCTAssertEqual(f.model.tabs.tabs.map(\.id), [tab.id, other.id], "预览期间保持模型顺序")
+        try send(.leftMouseUp, at: NSPoint(x: target.x, y: target.y - 100))
+        XCTAssertTrue(f.until {
+            guard let moving = try? f.tabView(tab.id), let displaced = try? f.tabView(other.id) else { return false }
+            let movingCenter = moving.convert(NSPoint(x: moving.bounds.midX, y: moving.bounds.midY), to: nil)
+            let displacedCenter = displaced.convert(NSPoint(x: displaced.bounds.midX, y: displaced.bounds.midY), to: nil)
+            return abs(movingCenter.x - body.x) < 1 && abs(displacedCenter.x - target.x) < 1
+        }, "移出标签栏松手后必须撤销拖动预览")
+        XCTAssertEqual(f.model.tabs.tabs.map(\.id), [tab.id, other.id])
+
+        try send(.leftMouseDown, at: body)
+        try send(.leftMouseDragged, at: target)
         try send(.leftMouseUp, at: target)
         XCTAssertEqual(f.model.tabs.tabs.map(\.id), [other.id, tab.id], "实际拖放必须重排顶部标签")
         XCTAssertEqual(window.frame, originalFrame, "拖动顶部标签期间窗口坐标必须保持不变")
