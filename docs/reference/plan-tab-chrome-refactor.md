@@ -404,3 +404,11 @@ macOS 15 CI 仍待运行；本机通过不替代跨系统证据。
 `TabCycleTests` 经 `NSApp.sendEvent` 向生产窗口发送按键，使用三个真实 shell 验证顶部 / 侧边导航下的重排、双向循环、终端宿主身份与 firstResponder；另验空清单和单文件标签。`tab-chrome --group menu` 新增四组变异，分别破坏 Ctrl 绑定、反向动作、Backtab 字符与首尾循环；每组以导航选择 / 重排测试作为同变异独立对照。
 
 本机 macOS 26.6.2 原生构建和六项定向测试通过；`gate.sh` 的 32 项 C 测试与 71 个 ABI 符号通过。`mutation-check-tab-chrome.py --group menu` 全部九组通过（含新增四组）：目标红、同变异对照绿、复原绿且 SHA256 一致。macOS 15 CI 与物理键盘操作尚未作为本轮已通过证据。
+
+### 2026-12-08 顶部标签拖动复验
+
+工作窗口关闭系统标题栏的隐式拖动，导航空白处仍通过 AppKit 发起窗口拖动。顶栏从按下跟踪到松开，未达到 4pt 时按 UUID 激活标签，达到阈值后在松开处命中可见标签时重排。 [AppKit 窗口拖动文档](https://developer.apple.com/documentation/appkit/nswindow/ismovable)
+
+本机 macOS 26.6.2 用独立前台测试窗口和 CoreGraphics 注入完整鼠标序列。首轮关闭隐式拖窗后，原拖放路径仍未重排。改为顶栏跟踪后，分别从标签中央和靠上缘起拖，两轮均验证点击激活、跨标签重排、窗口原点固定以及空白处拖窗。本轮前台证据来自隔离测试进程及文件标签，未覆盖用户安装包或其他系统版本。
+
+离屏 XCTest 的 `TabWindowTests` 与 `TabStripVisibilityTests` 共 10 项通过，覆盖标题栏命中遮挡、完整拖放和窗口坐标。两组新增变异及空白拖窗复验均在编译后仅有一条目标断言失败，同变异对照、复原测试及源码 SHA256 一致性校验均通过。macOS arm64 Release 构建通过。

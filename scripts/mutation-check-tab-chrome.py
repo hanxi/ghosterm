@@ -89,6 +89,12 @@ NAVIGATION = [
     ("顶栏标签拖动", "Sources/GhostermApp/TabInteraction.swift",
      "override var mouseDownCanMoveWindow: Bool { false }", "override var mouseDownCanMoveWindow: Bool { true }",
      DRAG_ROUTE, GEOMETRY, "标题栏不能劫持标签拖动"),
+    ("系统标题栏拖窗", "Sources/GhostermAppModel/WindowChrome.swift",
+     "window.isMovable = false", "window.isMovable = true",
+     DRAG_ROUTE, GEOMETRY, "系统标题栏不能自行发起窗口拖动"),
+    ("顶部实际拖放重排", "Sources/GhostermApp/TabStrip.swift",
+     "TabDropDelegate.move(dragSource.tabID, onto: target.tabID, in: dragSource.tabs)", "_ = target",
+     DRAG_ROUTE, GEOMETRY, "实际拖放必须重排顶部标签"),
     ("顶栏标签命中回退", "Sources/GhostermApp/TabStrip.swift",
      "            if let source = (hit as? TabDragSourceView.DragView) ?? tabSource(at: point, in: content) {",
      "            if !(hit is TabDragSourceView.DragView), tabSource(at: point, in: content) != nil { return false }\n"

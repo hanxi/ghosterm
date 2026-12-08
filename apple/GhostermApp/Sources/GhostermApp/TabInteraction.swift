@@ -37,7 +37,7 @@ struct TabInteraction: ViewModifier {
 ///
 /// SwiftUI 的 `.onDrag` 会在部分 macOS 版本的第一次点击后立刻启动拖动，
 /// 与标签选择争抢同一个事件。把手用 AppKit 的 4pt 起拖阈值自行启动
-/// `NSDraggingSession`。顶部标签正文复用同一个原生拖动源。
+/// `NSDraggingSession`。顶部标签正文由顶栏统一跟踪鼠标。
 struct TabDragHandle: View {
     @ObservedObject var tabs: TabManager
     @ObservedObject var tab: TerminalTab
@@ -73,11 +73,12 @@ struct TabDragSourceView: NSViewRepresentable {
     }
 
     final class DragView: NSView, NSDraggingSource {
+        static let dragThreshold: CGFloat = 4
         var tabID: UUID
         var tabs: TabManager
         var excludesCloseButton = false
         private var downPoint: NSPoint?
-        private(set) var didStartDrag = false
+        private var didStartDrag = false
 
         init(tabID: UUID, tabs: TabManager) {
             self.tabID = tabID
@@ -104,7 +105,7 @@ struct TabDragSourceView: NSViewRepresentable {
         override func mouseDragged(with event: NSEvent) {
             guard !didStartDrag, let downPoint else { return }
             let point = convert(event.locationInWindow, from: nil)
-            guard hypot(point.x - downPoint.x, point.y - downPoint.y) >= 4 else { return }
+            guard hypot(point.x - downPoint.x, point.y - downPoint.y) >= Self.dragThreshold else { return }
             guard let tab = tabs.tabs.first(where: { $0.id == tabID }) else { return }
             didStartDrag = true
 
@@ -120,11 +121,13 @@ struct TabDragSourceView: NSViewRepresentable {
         }
 
         override func mouseUp(with event: NSEvent) {
-            if !didStartDrag, let tab = tabs.tabs.first(where: { $0.id == tabID }) {
-                tabs.activate(tab)
-            }
+            if !didStartDrag { activateTab() }
             downPoint = nil
             didStartDrag = false
+        }
+
+        func activateTab() {
+            if let tab = tabs.tabs.first(where: { $0.id == tabID }) { tabs.activate(tab) }
         }
 
         func draggingSession(_ session: NSDraggingSession,

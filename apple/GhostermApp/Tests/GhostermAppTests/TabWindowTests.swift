@@ -67,6 +67,7 @@ import XCTest
                                          backing: .buffered, defer: false)
         let f = try TabWindowFixture(window: window); defer { f.close() }
         f.model.preferences.tabPlacement = .top
+        XCTAssertFalse(window.isMovable, "系统标题栏不能自行发起窗口拖动")
         let tab = TerminalTab(kind: .localFiles)
         let other = TerminalTab(kind: .localFiles)
         f.model.tabs.add(tab)
@@ -110,6 +111,17 @@ import XCTest
         try send(.leftMouseUp, at: jitter)
         XCTAssertEqual(f.model.tabs.activeTabID, tab.id, "标题栏覆盖时，标签按下、拖动和抬起仍须交给标签")
         XCTAssertNil(window.dragStart)
+        coveringView.removeFromSuperview()
+
+        let target = lastTab.convert(NSPoint(x: lastTab.bounds.midX, y: lastTab.bounds.midY), to: nil)
+        let originalFrame = window.frame
+        try send(.leftMouseDown, at: body)
+        try send(.leftMouseDragged, at: target)
+        try send(.leftMouseUp, at: target)
+        XCTAssertEqual(f.model.tabs.tabs.map(\.id), [other.id, tab.id], "实际拖放必须重排顶部标签")
+        XCTAssertEqual(window.frame, originalFrame, "拖动顶部标签期间窗口坐标必须保持不变")
+        XCTAssertNil(window.dragStart)
+
         XCTAssertGreaterThan(plusFrame.minX, tabFrame.maxX, "必须采样真实空白")
         try send(.leftMouseDown, at: blank)
         XCTAssertEqual(window.dragStart, blank, "最后一个标签与加号之间的空白必须交给窗口")

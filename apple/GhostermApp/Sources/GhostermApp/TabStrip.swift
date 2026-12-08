@@ -143,6 +143,8 @@ private struct TitleBarDragMonitor: NSViewRepresentable {
     final class MonitorView: NSView {
         private var eventMonitor: Any?
         private weak var dragSource: TabDragSourceView.DragView?
+        private var downPoint = NSPoint.zero
+        private var didDragTab = false
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -165,18 +167,25 @@ private struct TitleBarDragMonitor: NSViewRepresentable {
 
         private func route(_ event: NSEvent) -> Bool {
             guard let window, event.window === window else { return false }
-            if event.type == .leftMouseDragged, let dragSource {
-                dragSource.mouseDragged(with: event)
-                if dragSource.didStartDrag { self.dragSource = nil }
+            let point = event.locationInWindow
+            if event.type == .leftMouseDragged, dragSource != nil {
+                if hypot(point.x - downPoint.x, point.y - downPoint.y) >= TabDragSourceView.DragView.dragThreshold {
+                    didDragTab = true
+                }
                 return true
             }
             if event.type == .leftMouseUp, let dragSource {
                 self.dragSource = nil
-                dragSource.mouseUp(with: event)
+                if didDragTab {
+                    if let content = window.contentView, let target = tabSource(at: point, in: content) {
+                        TabDropDelegate.move(dragSource.tabID, onto: target.tabID, in: dragSource.tabs)
+                    }
+                } else {
+                    dragSource.activateTab()
+                }
                 return true
             }
 
-            let point = event.locationInWindow
             guard event.type == .leftMouseDown,
                   bounds.contains(convert(point, from: nil)),
                   let content = window.contentView,
@@ -189,7 +198,8 @@ private struct TitleBarDragMonitor: NSViewRepresentable {
             if let source = (hit as? TabDragSourceView.DragView) ?? tabSource(at: point, in: content) {
                 guard !source.excludesCloseButton(at: point) else { return false }
                 dragSource = source
-                source.mouseDown(with: event)
+                downPoint = point
+                didDragTab = false
                 return true
             }
             if event.clickCount == 2 {

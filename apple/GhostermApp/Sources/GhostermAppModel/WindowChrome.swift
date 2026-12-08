@@ -25,6 +25,8 @@ public enum WindowChrome {
         }
         // 系统标题栏仍然存在（红绿灯住在它里面），只是不画字也不画背景。
         // 我们的顶栏画在内容区最上面，视觉上盖住它。
+        // 关闭系统标题栏的隐式拖窗。导航空白处通过 performDrag(with:) 发起拖窗。
+        window.isMovable = false
         window.isMovableByWindowBackground = false
         positionTrafficLights(in: window)
     }
