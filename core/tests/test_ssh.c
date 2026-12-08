@@ -303,10 +303,11 @@ int main(int argc, char **argv) {
                       "远端 shell 已执行就绪命令");
                 gt_transport_write(t, (const uint8_t *)"echo MARK_$((6*7))\n", 19);
                 CHECK(read_until(t, "MARK_42", buf, sizeof buf, 15000), "shell 回显命令输出（42）");
-                CHECK(gt_transport_resize(t, 100, 40, 0, 0) == GT_OK, "ssh shell resize 返回 OK");
-                /* The window-change request has no remote acknowledgement. Sample
-                 * the actual PTY with a bounded wait and emit only the final size. */
+                /* Hold the interactive shell inside a command until window-change
+                 * is sent, then sample the actual PTY without readline in between. */
                 const char *size_command =
+                    "printf 'PTY_%s <%s>\\n' BEFORE \"$(stty size)\"; "
+                    "IFS= read -r resize_barrier; "
                     "n=0; target=$(printf '%s %s' 40 100); "
                     "while :; do size=$(stty size); "
                     "[ \"$size\" = \"$target\" ] && break; "
@@ -315,6 +316,13 @@ int main(int argc, char **argv) {
                 CHECK(gt_transport_write(t, (const uint8_t *)size_command, strlen(size_command)) ==
                           GT_OK,
                       "PTY size query accepted");
+                CHECK(read_until(t, "PTY_BEFORE <24 80>", buf, sizeof buf, 15000),
+                      "远端尺寸观察器已在原尺寸（24 80）启动");
+                CHECK(gt_transport_resize(t, 100, 40, 0, 0) == GT_OK, "ssh shell resize 返回 OK");
+                const char *resize_release = "resize\n";
+                CHECK(gt_transport_write(
+                          t, (const uint8_t *)resize_release, strlen(resize_release)) == GT_OK,
+                      "PTY size observer released");
                 int resized = read_until(t, "PTY_SIZE <40 100>", buf, sizeof buf, 15000);
                 if (!resized) {
                     fprintf(stderr, "SSH PTY size query output: %s\n", buf);
