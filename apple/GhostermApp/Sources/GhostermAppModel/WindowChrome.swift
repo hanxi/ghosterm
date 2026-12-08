@@ -9,6 +9,14 @@ public enum WindowChrome {
     /// 导航行高度；红绿灯按此居中。侧边模式的终端列不预留这一行。
     public static let barHeight: CGFloat = 38
     public static let controlsHeight: CGFloat = 30
+    public static let hoverToolbarDepth: CGFloat = 46
+    public static let sidebarDragStripHeight: CGFloat = 6
+
+    public static func showControls(_ visible: Bool, in window: NSWindow) {
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = !visible
+        }
+    }
 
     /// 把窗口收拾成「顶栏即标题栏」的样子。必须在窗口有内容、且已
     /// `makeKeyAndOrderFront` 之后调用一次（红绿灯的 superview 那时才存在）。
@@ -103,6 +111,34 @@ public struct WindowDragArea: NSViewRepresentable {
                 return
             }
             window?.performDrag(with: event)
+        }
+    }
+}
+
+public struct WindowControlsVisibility: NSViewRepresentable {
+    let isVisible: Bool
+
+    public init(isVisible: Bool) { self.isVisible = isVisible }
+    public func makeNSView(context: Context) -> NSView { Observer() }
+    public func updateNSView(_ view: NSView, context: Context) {
+        (view as? Observer)?.showsControls = isVisible
+    }
+
+    private final class Observer: NSView {
+        var showsControls = true {
+            didSet { updateVisibility() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            updateVisibility()
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        private func updateVisibility() {
+            guard let window else { return }
+            WindowChrome.showControls(showsControls, in: window)
         }
     }
 }

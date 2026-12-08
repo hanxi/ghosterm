@@ -27,12 +27,12 @@ final class HoverTrackingView: NSView {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         if keyWindowOnly, let window {
-            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
+            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey(_:)),
                                                    name: NSWindow.didResignKeyNotification, object: window)
         }
     }
 
-    @objc private func windowResignedKey() { changed?(false) }
+    @objc private func windowResignedKey(_: Notification) { changed?(false) }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()

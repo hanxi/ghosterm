@@ -381,7 +381,7 @@ private struct AppearancePane: View {
                 visibilityMenu("工具栏显示", selection: $model.preferences.toolbarVisibility)
                     .accessibilityIdentifier("settings-toolbar-visibility")
             } details: {
-                SettingsNote("悬停在工具栏所在的窗口边缘可以显示标签页。也可从「显示」菜单临时唤出。")
+                SettingsNote("悬停在窗口或左侧栏的上缘可显示工具栏。「显示」菜单也能临时唤出。")
             }
 
             Divider()

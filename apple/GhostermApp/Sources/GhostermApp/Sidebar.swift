@@ -6,10 +6,12 @@ struct Sidebar: View {
     @ObservedObject var model: AppModel
     @ObservedObject var tabs: TabManager
     var material: InterfaceMaterial = .classic
+    var titleRowHeight = WindowChrome.barHeight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: WindowChrome.barHeight)
+            Color.clear.frame(height: titleRowHeight)
                 .background(WindowDragArea())
             ScrollViewReader { scroller in
                 List {
@@ -31,6 +33,7 @@ struct Sidebar: View {
                 .onAppear { if let id = tabs.activeTabID { scroller.scrollTo(id) } }
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: titleRowHeight)
         .modifier(ChromeSurface(palette: ChromePalette(model: model), material: material))
     }
 }

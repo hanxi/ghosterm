@@ -26,16 +26,22 @@ import XCTest
                 XCTAssertGreaterThan(grid.cols, 0)
                 let frame = host.convert(host.bounds, to: nil)
                 let count = { f.views(NSButton.self).filter { $0.identifier?.rawValue == "new-connection" }.count }
-                XCTAssertEqual(count(), visibility == .always ? 1 : 0)
+                let close = try XCTUnwrap(f.window.standardWindowButton(.closeButton))
+                let sidebarTab = placement == .sidebar ? try f.tabView(other.id) : nil
+                XCTAssertEqual(count(), placement == .sidebar || visibility == .always ? 1 : 0)
+                XCTAssertEqual(close.isHidden, visibility != .always)
 
                 if visibility == .hover {
                     let tracker = try tracker(f, id: "toolbar-hover")
                     let trigger = tracker.convert(tracker.bounds, to: nil)
+                    XCTAssertEqual(trigger.maxY, f.root.convert(f.root.bounds, to: nil).maxY, accuracy: 1)
                     if placement == .top {
-                        XCTAssertEqual(trigger.height, ChromeHoverRegion.edgeDepth, accuracy: 1)
-                        XCTAssertEqual(trigger.maxY, f.root.convert(f.root.bounds, to: nil).maxY, accuracy: 1)
+                        XCTAssertGreaterThanOrEqual(trigger.height, 40,
+                                                    "顶部工具栏应在窗口上缘的一整段范围内响应悬停")
                     } else {
-                        XCTAssertEqual(trigger.width, ChromeHoverRegion.edgeDepth, accuracy: 1)
+                        XCTAssertEqual(trigger.width, DS.sidebarWidth, accuracy: 1)
+                        XCTAssertEqual(trigger.height, WindowChrome.barHeight, accuracy: 1,
+                                       "左侧只应由侧栏顶部唤出，侧栏下部不触发")
                         XCTAssertEqual(trigger.minX, f.root.convert(f.root.bounds, to: nil).minX, accuracy: 1)
                     }
                     try enter(tracker, f)
@@ -44,18 +50,21 @@ import XCTest
                     commands.revealToolbar(nil)
                 }
 
-                XCTAssertTrue(f.until { count() == 1 }, "工具栏应显示唯一的新建按钮")
+                XCTAssertTrue(f.until { count() == 1 && !close.isHidden }, "工具栏应显示窗口按钮和唯一的新建按钮")
                 XCTAssertEqual(host.convert(host.bounds, to: nil), frame)
                 XCTAssertTrue(surface.gridGeometry == grid)
                 XCTAssertTrue(f.window.firstResponder === host)
                 let target = try f.tabView(other.id)
+                if placement == .sidebar {
+                    XCTAssertTrue(target === sidebarTab, "左侧工具栏显隐期间应保留同一标签列表")
+                }
                 try f.click(target.convert(NSPoint(x: target.bounds.midX, y: target.bounds.midY), to: nil))
                 XCTAssertEqual(f.model.tabs.activeTabID, other.id, "悬浮导航仍须命中真正的标签")
                 f.model.tabs.activate(tab)
 
                 if visibility == .hover {
                     try exit(tracker(f, id: "toolbar-hover"), f)
-                    XCTAssertTrue(f.until { count() == 0 })
+                    XCTAssertTrue(f.until { close.isHidden && count() == (placement == .sidebar ? 1 : 0) })
                     XCTAssertTrue(surface.gridGeometry == grid)
                 }
             }
@@ -79,7 +88,10 @@ import XCTest
         XCTAssertTrue(f.views(PaneActionsHost.self).isEmpty)
 
         let secondTrigger = "pane-header-hover-\(second.id)"
-        try enter(tracker(f, id: secondTrigger), f)
+        let collapsed = try tracker(f, id: secondTrigger)
+        XCTAssertEqual(collapsed.bounds.height, PaneTitleBar.height, accuracy: 1,
+                       "窗格顶部整个标题区域都应响应悬停")
+        try enter(collapsed, f)
         let secondButton = "pane-\(second.id)-split-right"
         XCTAssertTrue(f.until { f.views(PaneActionButton.self).contains { $0.identifier?.rawValue == secondButton } })
         XCTAssertEqual(f.views(PaneActionsHost.self).count, 1)
@@ -101,8 +113,33 @@ import XCTest
         XCTAssertEqual(f.views(PaneActionsHost.self).count, 1)
         XCTAssertTrue(surface.gridGeometry == hiddenGrid)
         XCTAssertEqual(host.bounds, hiddenBounds)
-        XCTAssertEqual(hiddenBounds.height, bounds.height - ChromeHoverRegion.edgeDepth, accuracy: 1)
+        XCTAssertEqual(hiddenBounds.height, bounds.height - PaneTitleBar.hiddenHandleHeight, accuracy: 1)
         XCTAssertTrue(f.window.firstResponder === host)
+    }
+
+    func testPaneHeaderCanRevealAfterLeavingToolbarWithoutAnotherEntry() throws {
+        let f = try TabWindowFixture()
+        defer { f.close() }
+        f.model.preferences.tabPlacement = .top
+        f.model.preferences.toolbarVisibility = .hover
+        f.model.preferences.paneHeaderVisibility = .hover
+        let (tab, _) = try f.shell("Hover handoff")
+        let paneID = try XCTUnwrap(tab.activeWorkspacePaneID)
+        f.settle()
+
+        let paneTrackerID = "pane-header-hover-\(paneID)"
+        let paneTracker = try tracker(f, id: paneTrackerID)
+        try enter(tracker(f, id: "toolbar-hover"), f)
+        XCTAssertTrue(f.until { f.views(NSButton.self).contains { $0.identifier?.rawValue == "new-connection" } })
+        XCTAssertTrue(try tracker(f, id: paneTrackerID) === paneTracker,
+                      "工具栏展开时应保留窗格的原有悬停区域")
+
+        try enter(paneTracker, f)
+        f.settle()
+        XCTAssertTrue(f.views(PaneActionsHost.self).isEmpty, "工具栏应优先盖住重叠区域内的窗格标题")
+        try exit(tracker(f, id: "toolbar-hover"), f)
+        XCTAssertTrue(f.until { f.views(PaneActionsHost.self).count == 1 },
+                      "离开工具栏后应显示指针下的窗格标题")
     }
 
     private func tracker(_ f: TabWindowFixture, id: String) throws -> HoverTrackingView {

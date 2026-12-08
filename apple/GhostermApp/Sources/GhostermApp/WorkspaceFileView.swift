@@ -20,7 +20,7 @@ struct WorkspaceHiddenHandle: View {
     @State private var hover = false
     var body: some View {
         Color.primary.opacity(hover ? 0.12 : 0)
-            .frame(height: ChromeHoverRegion.edgeDepth).contentShape(Rectangle())
+            .frame(height: PaneTitleBar.hiddenHandleHeight).contentShape(Rectangle())
             .onHover { hover = $0 }
             .modifier(WorkspaceTitleDrag(provider: { tab.zoomedPaneID = nil; return workspaceDragProvider(tab: tab, paneID: paneID) }))
             .help("拖动以调整窗格位置")

@@ -15,7 +15,7 @@ struct PaneChromeOptions {
         switch visibility {
         case .always: return PaneTitleBar.height
         case .hover: return 0
-        case .hidden: return ChromeHoverRegion.edgeDepth
+        case .hidden: return PaneTitleBar.hiddenHandleHeight
         }
     }
 }
@@ -41,13 +41,15 @@ struct PaneHeaderLayout<Title: View, HiddenHandle: View>: ViewModifier {
             content
         }
         .overlay(alignment: .top) {
-            if floating { title() }
+            FloatingChrome(isPresented: floating) { title() }
         }
         .overlay(alignment: .top) {
-            if isVisible && !opts.showsTitleBar && !opts.suppressHover && (opts.visibility == .hover || floating) {
+            // Keep the tracking area installed while the toolbar obscures the
+            // header, so leaving the toolbar can reveal the pane under the pointer.
+            if isVisible && !opts.showsTitleBar && (opts.visibility == .hover || floating) {
                 ChromeHoverRegion(isPresented: $hovering,
                                   identifier: "pane-header-hover-\(paneID)",
-                                  height: floating ? PaneTitleBar.height : ChromeHoverRegion.edgeDepth)
+                                  height: PaneTitleBar.height)
             }
         }
         .onChange(of: floating) { if !$0 { onDismiss() } }

@@ -43,13 +43,14 @@ struct RootView: View {
     private var toolbarFloats: Bool {
         toolbarVisibility != .always && (toolbarHovered || reveal?.target == .toolbar)
     }
+    private var showsWindowControls: Bool { toolbarVisibility == .always || toolbarFloats }
 
     private var paneOptions: PaneChromeOptions {
         let paneID: UUID?
         if case .pane(let id) = reveal?.target { paneID = id } else { paneID = nil }
         return PaneChromeOptions(gap: PaneGap.resolved(paneGap),
                                 visibility: model.preferences.paneHeaderVisibility,
-                                material: material, revealedPaneID: paneID, suppressHover: toolbarFloats)
+                                material: material, revealedPaneID: paneID, suppressHover: toolbarFloats && !showsSidebar)
     }
     private var tmuxBinding: Binding<TmuxChooser?> {
         Binding(get: { panel == nil ? model.tmuxChooser : nil },
@@ -67,7 +68,7 @@ struct RootView: View {
     var body: some View {
         // 工作区始终留在同一棵树中，布局切换只增减导航与可用空间。
         HStack(spacing: 0) {
-            if toolbarVisibility == .always && showsSidebar {
+            if showsSidebar {
                 sidebar
             }
             VStack(spacing: 0) {
@@ -75,8 +76,8 @@ struct RootView: View {
                     if model.preferences.tabPlacement == .top {
                         topToolbar
                     }
-                } else {
-                    // 标准窗口按钮的底边在 26pt 以内，给它们和拖窗留出固定空间。
+                } else if !showsSidebar {
+                    // 收起标签条后仍留一段拖窗区，悬停浮层不参与工作区布局。
                     Color.clear.frame(height: WindowChrome.controlsHeight)
                         .background(WindowDragArea())
                         .accessibilityHidden(true)
@@ -102,20 +103,17 @@ struct RootView: View {
         // 否则 SwiftUI 会把内容压到系统标题栏以下，看起来就是「红绿灯
         // 在一条灰带上、顶栏在它下面」。
         .ignoresSafeArea(.container, edges: .top)
+        .background(WindowControlsVisibility(isVisible: showsWindowControls))
         .overlay(alignment: .topLeading) {
-            if toolbarFloats {
-                if showsSidebar { sidebar } else { topToolbar }
-            }
+            FloatingChrome(isPresented: toolbarFloats && !showsSidebar) { topToolbar }
         }
         .overlay(alignment: .topLeading) {
             if toolbarVisibility == .hover || toolbarFloats {
-                let depth = toolbarFloats
-                    ? (showsSidebar ? DS.sidebarWidth + 1 : WindowChrome.barHeight)
-                    : ChromeHoverRegion.edgeDepth
                 ChromeHoverRegion(isPresented: $toolbarHovered,
                                   identifier: "toolbar-hover",
-                                  width: showsSidebar ? depth : nil,
-                                  height: showsSidebar ? nil : depth + (toolbarFloats ? 1 : 0))
+                                  width: showsSidebar ? DS.sidebarWidth : nil,
+                                  height: showsSidebar ? WindowChrome.barHeight : WindowChrome.hoverToolbarDepth,
+                                  dismissalDelay: .milliseconds(500))
                     .id(model.preferences.tabPlacement)
             }
         }
@@ -240,8 +238,10 @@ struct RootView: View {
     }
 
     private var sidebar: some View {
-        HStack(spacing: 0) {
-            Sidebar(model: model, tabs: tabs, material: material)
+        let titleRowHeight = showsWindowControls ? WindowChrome.barHeight
+            : (toolbarVisibility == .hidden ? WindowChrome.sidebarDragStripHeight : 0)
+        return HStack(spacing: 0) {
+            Sidebar(model: model, tabs: tabs, material: material, titleRowHeight: titleRowHeight)
                 .frame(width: DS.sidebarWidth)
             Rectangle().fill(Color(nsColor: ChromePalette(model: model).separator)).frame(width: 1)
         }

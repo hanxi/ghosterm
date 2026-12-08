@@ -61,6 +61,7 @@ public enum PaneTitleBar {
     /// 标题栏高度。**不可配**：可调只会让布局断言炸成一片，
     /// 而它本来就只有「够放一行小字」这一个正确值。
     public static let height: CGFloat = 26
+    public static let hiddenHandleHeight: CGFloat = 6
 
 
 }
