@@ -89,6 +89,11 @@ NAVIGATION = [
     ("顶栏标签拖动", "Sources/GhostermApp/TabInteraction.swift",
      "override var mouseDownCanMoveWindow: Bool { false }", "override var mouseDownCanMoveWindow: Bool { true }",
      DRAG_ROUTE, GEOMETRY, "标题栏不能劫持标签拖动"),
+    ("顶栏标签命中回退", "Sources/GhostermApp/TabStrip.swift",
+     "            if let source = (hit as? TabDragSourceView.DragView) ?? tabSource(at: point, in: content) {",
+     "            if !(hit is TabDragSourceView.DragView), tabSource(at: point, in: content) != nil { return false }\n"
+     "            if let source = hit as? TabDragSourceView.DragView {",
+     DRAG_ROUTE, GEOMETRY, "标题栏覆盖时，标签按下、拖动和抬起仍须交给标签"),
     ("顶栏空白拖动", "Sources/GhostermApp/TabStrip.swift",
      "window.performDrag(with: event)", "_ = event",
      DRAG_ROUTE, GEOMETRY, "最后一个标签与加号之间的空白必须交给窗口"),

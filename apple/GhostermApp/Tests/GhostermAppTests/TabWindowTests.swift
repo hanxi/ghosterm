@@ -68,7 +68,9 @@ import XCTest
         let f = try TabWindowFixture(window: window); defer { f.close() }
         f.model.preferences.tabPlacement = .top
         let tab = TerminalTab(kind: .localFiles)
+        let other = TerminalTab(kind: .localFiles)
         f.model.tabs.add(tab)
+        f.model.tabs.add(other)
         f.settle()
 
         let hover = try f.tabView(tab.id)
@@ -81,19 +83,35 @@ import XCTest
 
         let plus = try XCTUnwrap(f.views(NSButton.self).first { $0.identifier?.rawValue == "new-connection" })
         let plusFrame = plus.convert(plus.bounds, to: nil)
-        let tabFrame = hover.convert(hover.bounds, to: nil)
+        let lastTab = try f.tabView(other.id)
+        let tabFrame = lastTab.convert(lastTab.bounds, to: nil)
         let blank = NSPoint(x: (tabFrame.maxX + plusFrame.minX) / 2, y: body.y)
-        func sendDown(at point: NSPoint) throws {
-            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+        func send(_ type: NSEvent.EventType, at point: NSPoint) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point,
                                                        modifierFlags: [], timestamp: 0,
                                                        windowNumber: window.windowNumber, context: nil,
                                                        eventNumber: 1, clickCount: 1, pressure: 1))
-            NSApp.sendEvent(down)
+            NSApp.sendEvent(event)
         }
-        try sendDown(at: body)
+        try send(.leftMouseDown, at: body)
         XCTAssertNil(window.dragStart, "窗口拖动路由必须放行标签正文")
+        try send(.leftMouseUp, at: body)
+
+        // 模拟原生标题栏覆盖可见标签，导致 AppKit 命中其它视图。
+        let coveringView = TitleBarHitView(frame: hover.convert(hover.bounds, to: frameView))
+        frameView.addSubview(coveringView, positioned: .above, relativeTo: nil)
+        defer { coveringView.removeFromSuperview() }
+        XCTAssertTrue(frameView.hitTest(frameView.superview?.convert(body, from: nil) ?? body) === coveringView)
+        f.model.tabs.activate(other)
+        f.settle()
+        try send(.leftMouseDown, at: body)
+        let jitter = NSPoint(x: body.x + 2, y: body.y)
+        try send(.leftMouseDragged, at: jitter)
+        try send(.leftMouseUp, at: jitter)
+        XCTAssertEqual(f.model.tabs.activeTabID, tab.id, "标题栏覆盖时，标签按下、拖动和抬起仍须交给标签")
+        XCTAssertNil(window.dragStart)
         XCTAssertGreaterThan(plusFrame.minX, tabFrame.maxX, "必须采样真实空白")
-        try sendDown(at: blank)
+        try send(.leftMouseDown, at: blank)
         XCTAssertEqual(window.dragStart, blank, "最后一个标签与加号之间的空白必须交给窗口")
     }
 
@@ -148,6 +166,11 @@ import XCTest
         XCTAssertEqual(requested, 1, "窗口关闭必须走统一的退出确认入口")
         XCTAssertTrue(f.window.isVisible, "退出裁决前不能先销毁工作区")
     }
+}
+
+private final class TitleBarHitView: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) {}
 }
 
 private final class DragRecordingWindow: NSWindow {

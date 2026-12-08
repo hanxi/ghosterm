@@ -179,17 +179,18 @@ private struct TitleBarDragMonitor: NSViewRepresentable {
             let point = event.locationInWindow
             guard event.type == .leftMouseDown,
                   bounds.contains(convert(point, from: nil)),
-                  let frame = window.contentView?.superview else { return false }
+                  let content = window.contentView,
+                  let frame = content.superview else { return false }
             dragSource = nil
             let hit = frame.hitTest(frame.superview?.convert(point, from: nil) ?? point)
-            if let source = hit as? TabDragSourceView.DragView {
+            if hit is NSButton { return false }
+            // 标题栏或 SwiftUI 宿主可能先命中。按可见标签范围接管鼠标序列，
+            // 避免把标签事件交回 AppKit 的标题栏移动逻辑。
+            if let source = (hit as? TabDragSourceView.DragView) ?? tabSource(at: point, in: content) {
                 guard !source.excludesCloseButton(at: point) else { return false }
                 dragSource = source
                 source.mouseDown(with: event)
                 return true
-            }
-            if hit is NSButton || tabContains(point, in: frame) {
-                return false
             }
             if event.clickCount == 2 {
                 WindowChrome.performDoubleClickAction(on: window)
@@ -199,13 +200,16 @@ private struct TitleBarDragMonitor: NSViewRepresentable {
             return true
         }
 
-        private func tabContains(_ point: NSPoint, in view: NSView) -> Bool {
+        private func tabSource(at point: NSPoint, in view: NSView) -> TabDragSourceView.DragView? {
             if let source = view as? TabDragSourceView.DragView,
-               let clip = source.enclosingScrollView?.contentView,
-               clip.bounds.contains(clip.convert(point, from: nil)) {
-                return source.bounds.contains(source.convert(point, from: nil))
+               !source.isHiddenOrHasHiddenAncestor,
+               source.bounds.intersection(source.visibleRect).contains(source.convert(point, from: nil)) {
+                return source
             }
-            return view.subviews.contains { tabContains(point, in: $0) }
+            for subview in view.subviews {
+                if let source = tabSource(at: point, in: subview) { return source }
+            }
+            return nil
         }
     }
 }
