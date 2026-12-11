@@ -104,7 +104,8 @@ import XCTest
         restoreGap()
         let f = try TabWindowFixture()
         defer { f.close() }
-        let (_, surface) = try f.shell("Glass")
+        let (tab, surface) = try f.shell("Glass")
+        XCTAssertTrue(f.until { tab.status.isReady })
         f.model.preferences.tabPlacement = .top
         let titleBottom = WindowChrome.barHeight + 1 + PaneTitleBar.height - 1
         for (background, foreground, rgb) in [
@@ -120,7 +121,7 @@ import XCTest
             let classic = try image(f)
             f.model.preferences.interfaceMaterial = .glass
             let glass = try image(f)
-            for y in [WindowChrome.barHeight - 1, titleBottom] {
+            for y in [WindowChrome.barHeight / 2, titleBottom] {
                 let scale = CGFloat(glass.pixelsWide) / f.root.bounds.width
                 let x = Int(700 * scale)
                 var before = [Int](repeating: 0, count: classic.samplesPerPixel)
@@ -129,6 +130,18 @@ import XCTest
                 glass.getPixel(&after, atX: x, y: Int(y * scale))
                 XCTAssertNotEqual(before, after, "Glass 应改变导航与窗格标题的材质")
             }
+            let row = try f.tabView(tab.id)
+            let frame = row.convert(row.bounds, to: f.root)
+            let scale = CGFloat(glass.pixelsWide) / f.root.bounds.width
+            let top = f.root.isFlipped ? frame.minY : f.root.bounds.height - frame.maxY
+            let hasGreenStatus = (Int(top * scale)..<Int((top + frame.height) * scale)).contains { y in
+                (Int(frame.minX * scale)..<Int((frame.minX + 24) * scale)).contains { x in
+                    var pixel = [Int](repeating: 0, count: glass.samplesPerPixel)
+                    glass.getPixel(&pixel, atX: x, y: y)
+                    return pixel[1] > pixel[0] + 45 && pixel[1] > pixel[2] + 45
+                }
+            }
+            XCTAssertTrue(hasGreenStatus, "Glass 必须保留就绪状态点的绿色")
             try assertColor(glass, f, x: 700, y: 450, rgb: rgb, "Glass 不改变终端背景")
         }
     }

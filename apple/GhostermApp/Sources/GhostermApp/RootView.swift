@@ -45,6 +45,16 @@ struct RootView: View {
     }
     private var showsWindowControls: Bool { toolbarVisibility == .always || toolbarFloats }
 
+    private var toolbarHoverHeight: CGFloat {
+        if showsSidebar { return WindowChrome.barHeight }
+        // When both layers can reveal at the same edge, leave the pane's
+        // controls reachable just below the toolbar's activation band.
+        if !toolbarFloats, model.preferences.paneHeaderVisibility == .hover {
+            return PaneHeaderGeometry.top
+        }
+        return WindowChrome.hoverToolbarDepth
+    }
+
     private var paneOptions: PaneChromeOptions {
         let paneID: UUID?
         if case .pane(let id) = reveal?.target { paneID = id } else { paneID = nil }
@@ -76,11 +86,6 @@ struct RootView: View {
                     if model.preferences.tabPlacement == .top {
                         topToolbar
                     }
-                } else if !showsSidebar {
-                    // 收起标签条后仍留一段拖窗区，悬停浮层不参与工作区布局。
-                    Color.clear.frame(height: WindowChrome.controlsHeight)
-                        .background(WindowDragArea())
-                        .accessibilityHidden(true)
                 }
                 if let error = model.terminalConfigError {
                     TerminalConfigurationError(message: error) { SettingsWindow.open(model: model) }
@@ -105,14 +110,16 @@ struct RootView: View {
         .ignoresSafeArea(.container, edges: .top)
         .background(WindowControlsVisibility(isVisible: showsWindowControls))
         .overlay(alignment: .topLeading) {
-            FloatingChrome(isPresented: toolbarFloats && !showsSidebar) { topToolbar }
+            FloatingChrome(isPresented: toolbarFloats && !showsSidebar) {
+                TabStrip(model: model, tabs: tabs, material: material, floating: true)
+            }
         }
         .overlay(alignment: .topLeading) {
             if toolbarVisibility == .hover || toolbarFloats {
                 ChromeHoverRegion(isPresented: $toolbarHovered,
                                   identifier: "toolbar-hover",
                                   width: showsSidebar ? DS.sidebarWidth : nil,
-                                  height: showsSidebar ? WindowChrome.barHeight : WindowChrome.hoverToolbarDepth,
+                                  height: toolbarHoverHeight,
                                   dismissalDelay: .milliseconds(500))
                     .id(model.preferences.tabPlacement)
             }
@@ -344,12 +351,12 @@ struct PaneView: View {
                 terminalArea
             }
             .modifier(PaneHeaderLayout(opts: opts, paneID: pane.id, isVisible: isVisible,
-                                       onDismiss: { preview(nil) }) {
+                                       onDismiss: { preview(nil) }) { floating in
                 PaneTitleBarView(
                     pane: pane, fallbackTitle: tab.title,
                     palette: ChromePalette(model: model),
                     isFocused: isFocused,
-                    actions: actions, isSplit: tab.isSplit, material: opts.material,
+                    actions: actions, material: opts.material, floating: floating,
                     dragProvider: {
                         tab.zoomedPaneID = nil
                         return workspaceDragProvider(tab: tab, paneID: pane.id)

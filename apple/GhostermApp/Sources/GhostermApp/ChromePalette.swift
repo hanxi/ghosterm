@@ -36,8 +36,8 @@ struct ChromeSurface: ViewModifier {
             .background {
                 if material == .glass && !reduceTransparency {
                     Rectangle()
-                        .fill(.regularMaterial)
-                        .overlay(palette.fill.opacity(palette.isDark ? 0.58 : 0.48))
+                        .fill(.thinMaterial)
+                        .overlay(palette.fill.opacity(palette.isDark ? 0.30 : 0.22))
                         .overlay(alignment: .bottom) {
                             Rectangle().fill(palette.ink.opacity(0.14)).frame(height: 1)
                         }
@@ -46,5 +46,58 @@ struct ChromeSurface: ViewModifier {
                 }
             }
             .environment(\.colorScheme, palette.colorScheme)
+    }
+}
+
+/// A compact control group over the workspace. Keep the theme's opaque
+/// treatment available for Classic and Reduce Transparency.
+struct ChromeCapsule: ViewModifier {
+    let palette: ChromePalette
+    let material: InterfaceMaterial
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        surface(content)
+            .foregroundStyle(palette.ink)
+            .environment(\.colorScheme, palette.colorScheme)
+            .contentShape(Capsule())
+    }
+
+    @ViewBuilder
+    private func surface(_ content: Content) -> some View {
+        if material == .glass && !reduceTransparency {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                // Apply the material to the background so system vibrancy
+                // doesn't recolor connection and program status indicators.
+                content.background {
+                    Capsule().fill(palette.ink.opacity(0.06))
+                        .glassEffect(.regular, in: Capsule())
+                        .allowsHitTesting(false)
+                }
+            } else {
+                translucent(content)
+            }
+            #else
+            translucent(content)
+            #endif
+        } else {
+            content.background {
+                Capsule()
+                    .fill(palette.fill)
+                    .overlay { Capsule().fill(palette.ink.opacity(0.08)) }
+                    .overlay { Capsule().strokeBorder(palette.ink.opacity(0.20), lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+            }
+        }
+    }
+
+    private func translucent(_ content: Content) -> some View {
+        content.background {
+            Capsule()
+                .fill(.regularMaterial)
+                .overlay { Capsule().fill(palette.fill.opacity(0.20)) }
+                .overlay { Capsule().strokeBorder(palette.ink.opacity(0.16), lineWidth: 1) }
+        }
     }
 }

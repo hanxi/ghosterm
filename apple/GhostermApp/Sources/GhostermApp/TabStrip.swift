@@ -8,6 +8,7 @@ struct TabStrip: View {
     @ObservedObject var model: AppModel
     @ObservedObject var tabs: TabManager
     var material: InterfaceMaterial = .classic
+    var floating = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragPreview: TabDragPreview?
 
@@ -16,6 +17,16 @@ struct TabStrip: View {
     }
 
     var body: some View {
+        let palette = ChromePalette(model: model)
+        if floating || material == .glass {
+            bar.modifier(ChromeCapsule(palette: palette, material: material))
+                .padding(.horizontal, 4)
+        } else {
+            bar.modifier(ChromeSurface(palette: palette))
+        }
+    }
+
+    private var bar: some View {
         NavigationBar {
             Color.clear.frame(width: WindowChrome.trafficLightsWidth, height: 1)
             ScrollViewReader { scroller in
@@ -45,7 +56,6 @@ struct TabStrip: View {
             NewConnectionButton(tint: ChromePalette(model: model).foreground).frame(width: DS.controlSize, height: DS.controlSize)
         }
         .background(TitleBarDragMonitor(preview: $dragPreview, animation: reorderAnimation))
-        .modifier(ChromeSurface(palette: ChromePalette(model: model), material: material))
     }
 }
 

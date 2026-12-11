@@ -8,7 +8,6 @@ import SwiftUI
 public enum WindowChrome {
     /// 导航行高度；红绿灯按此居中。侧边模式的终端列不预留这一行。
     public static let barHeight: CGFloat = 38
-    public static let controlsHeight: CGFloat = 30
     public static let hoverToolbarDepth: CGFloat = 46
     public static let sidebarDragStripHeight: CGFloat = 6
 

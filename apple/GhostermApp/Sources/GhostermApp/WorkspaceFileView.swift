@@ -64,31 +64,25 @@ struct WorkspaceFileView: View {
             }
             .background(Color(nsColor: .textBackgroundColor))
             .modifier(PaneHeaderLayout(opts: opts, paneID: file.id, isVisible: isVisible,
-                                       onDismiss: { preview(nil) }) {
-                title
+                                       onDismiss: { preview(nil) }) { floating in
+                title(floating: floating)
             } hiddenHandle: {
                 WorkspaceHiddenHandle(tab: tab, paneID: file.id)
                     .contextMenu { PaneContextMenu(actions: actions) }
             })
         }
     }
-    private var title: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: file.remote ? "network" : "folder")
-                Text(file.remote ? file.panel?.backend.displayName ?? "远端文件" : "本地文件")
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-            .modifier(WorkspaceTitleDrag(provider: { tab.zoomedPaneID = nil; return workspaceDragProvider(tab: tab, paneID: file.id) }))
-            .help("拖动以调整窗格位置")
-            actions
+    private func title(floating: Bool) -> some View {
+        PaneHeaderRow(palette: ChromePalette(model: model), material: opts.material, floating: floating,
+                      actions: actions, dragProvider: {
+            tab.zoomedPaneID = nil
+            return workspaceDragProvider(tab: tab, paneID: file.id)
+        }) {
+            Image(systemName: file.remote ? "network" : "folder")
+                .font(DS.Font.captionEmphasis)
+            Text(file.remote ? file.panel?.backend.displayName ?? "远端文件" : "本地文件")
+                .font(DS.Font.captionEmphasis).lineLimit(1).truncationMode(.middle)
         }
-        .font(DS.Font.captionEmphasis).padding(.leading, 8).padding(.trailing, 4)
-        .frame(height: PaneTitleBar.height)
-        .modifier(ChromeSurface(palette: ChromePalette(model: model), material: opts.material))
-        .contextMenu { PaneContextMenu(actions: actions) }
     }
     private func download(_ entry: FileEntry) {
         guard let b = file.panel?.backend as? TransferBackend else { return }

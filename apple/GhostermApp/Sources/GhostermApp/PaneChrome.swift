@@ -20,12 +20,18 @@ struct PaneChromeOptions {
     }
 }
 
+enum PaneHeaderGeometry {
+    static let top = DS.Padding.m
+    static let trailing = DS.Padding.s
+    static let trackingHeight = WindowChrome.hoverToolbarDepth + DS.Padding.s
+}
+
 struct PaneHeaderLayout<Title: View, HiddenHandle: View>: ViewModifier {
     let opts: PaneChromeOptions
     let paneID: UUID
     let isVisible: Bool
     var onDismiss: () -> Void = {}
-    @ViewBuilder var title: () -> Title
+    @ViewBuilder var title: (Bool) -> Title
     @ViewBuilder var hiddenHandle: () -> HiddenHandle
     @State private var hovering = false
 
@@ -36,12 +42,14 @@ struct PaneHeaderLayout<Title: View, HiddenHandle: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
-            if opts.showsTitleBar { title() }
+            if opts.showsTitleBar { title(false) }
             if opts.visibility == .hidden { hiddenHandle() }
             content
         }
-        .overlay(alignment: .top) {
-            FloatingChrome(isPresented: floating) { title() }
+        .overlay(alignment: .topTrailing) {
+            FloatingChrome(isPresented: floating) { title(true) }
+                .padding(.top, PaneHeaderGeometry.top)
+                .padding(.trailing, PaneHeaderGeometry.trailing)
         }
         .overlay(alignment: .top) {
             // Keep the tracking area installed while the toolbar obscures the
@@ -49,10 +57,66 @@ struct PaneHeaderLayout<Title: View, HiddenHandle: View>: ViewModifier {
             if isVisible && !opts.showsTitleBar && (opts.visibility == .hover || floating) {
                 ChromeHoverRegion(isPresented: $hovering,
                                   identifier: "pane-header-hover-\(paneID)",
-                                  height: PaneTitleBar.height)
+                                  height: PaneHeaderGeometry.trackingHeight)
             }
         }
         .onChange(of: floating) { if !$0 { onDismiss() } }
+    }
+}
+
+/// A title and its actions share the same control surface in every pane.
+/// Docked titles use the available row; a floating title fits its contents.
+struct PaneHeaderRow<Label: View>: View {
+    let palette: ChromePalette
+    let material: InterfaceMaterial
+    let floating: Bool
+    let actions: PaneActionsView
+    let dragProvider: (() -> NSItemProvider)?
+    var onTitleDoubleClick: (() -> Void)? = nil
+    @ViewBuilder var label: () -> Label
+
+    var body: some View {
+        var visibleActions = actions
+        visibleActions.revealed = floating || actions.revealed
+        return HStack(spacing: DS.Padding.xs) {
+            if let onTitleDoubleClick {
+                title.onTapGesture(count: 2, perform: onTitleDoubleClick)
+            } else {
+                title
+            }
+            visibleActions
+                .layoutPriority(1)
+        }
+        .padding(.leading, DS.Padding.s)
+        .padding(.trailing, floating ? DS.Padding.s : DS.Padding.xs)
+        .frame(height: floating ? 30 : PaneTitleBar.height)
+        .modifier(PaneHeaderSurface(palette: palette, material: material, floating: floating))
+        .contextMenu { PaneContextMenu(actions: actions) }
+    }
+
+    private var title: some View {
+        HStack(spacing: DS.Padding.xs) {
+            label()
+            if !floating { Spacer(minLength: 0) }
+        }
+        .frame(maxWidth: floating ? 80 : .infinity, alignment: .leading)
+        .frame(minHeight: 20)
+        .contentShape(Rectangle())
+        .modifier(WorkspaceTitleDrag(provider: dragProvider))
+    }
+}
+
+private struct PaneHeaderSurface: ViewModifier {
+    let palette: ChromePalette
+    let material: InterfaceMaterial
+    let floating: Bool
+
+    func body(content: Content) -> some View {
+        if floating {
+            content.modifier(ChromeCapsule(palette: palette, material: material))
+        } else {
+            content.modifier(ChromeSurface(palette: palette, material: material))
+        }
     }
 }
 
@@ -95,41 +159,32 @@ struct PaneTitleBarView: View {
     let palette: ChromePalette
     let isFocused: Bool
     let actions: PaneActionsView
-    let isSplit: Bool
     var material: InterfaceMaterial = .classic
+    var floating = false
     var dragProvider: (() -> NSItemProvider)? = nil
 
     var body: some View {
         let title = pane.displayTitle(fallback: fallbackTitle)
-        HStack(spacing: DS.Padding.xs) {
+        PaneHeaderRow(palette: palette, material: material, floating: floating,
+                      actions: actions, dragProvider: dragProvider) {
             StatusDot(status: pane.status)
             Text(title.name)
                 .font(DS.Font.captionEmphasis)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(isFocused ? Color.primary : Color.secondary)
-                .modifier(WorkspaceTitleDrag(provider: dragProvider))
-            if let detail = title.detail {
+            if !floating, let detail = title.detail {
                 Text(detail)
                     .font(DS.Font.caption)
                     .lineLimit(1)
                     .truncationMode(.head)      // 目录太长时砍前面，留下末级目录
                     .foregroundStyle(.secondary)
             }
-            if let badge = ProgramStatusBadge(record: pane.programStatus.summary,
+            if !floating, let badge = ProgramStatusBadge(record: pane.programStatus.summary,
                                               terminalName: title.name) {
                 ProgramStatusBadgeView(badge: badge)
             }
-            Color.clear.frame(maxWidth: .infinity, minHeight: 20)
-                .contentShape(Rectangle())
-                .modifier(WorkspaceTitleDrag(provider: dragProvider))
-            actions
         }
-        .padding(.leading, DS.Padding.s)
-        .padding(.trailing, DS.Padding.xs)
-        .frame(height: PaneTitleBar.height)
-        .modifier(ChromeSurface(palette: palette, material: material))
-        .contextMenu { PaneContextMenu(actions: actions) }
     }
 
 }

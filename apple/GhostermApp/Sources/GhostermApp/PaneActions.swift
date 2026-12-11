@@ -28,7 +28,7 @@ struct PaneActionsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var tab: TerminalTab
     let paneID: UUID
-    let revealed: Bool
+    var revealed: Bool
     var isAvailable = true
     var preview: (PaneLayout.Axis?) -> Void = { _ in }
 
